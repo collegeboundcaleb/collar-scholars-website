@@ -15,13 +15,17 @@ const links = [
 
 <template>
   <v-app-bar app color="white" elevation="2" height="90">
-    <v-container class="d-flex align-center">
+    
+    <!-- Replaced <v-container> with a raw HTML div forced to 100% width -->
+    <div style="width: 100%; display: flex; align-items: center; padding: 0 24px;">
+      
       <!-- 2. Bind the imported variable using :src -->
       <v-img :src="logoImg" max-height="60" max-width="60" class="mr-4 rounded"></v-img>
 
-      <v-app-bar-title class="text-h5 font-weight-bold" style="color: #003366"
-        >Collar Scholars</v-app-bar-title
-      >
+      <v-app-bar-title class="text-h5 font-weight-bold" style="color: #003366">
+        Collar Scholars
+      </v-app-bar-title>
+      
       <v-spacer></v-spacer>
 
       <!-- Rest of your desktop links... -->
@@ -45,7 +49,8 @@ const links = [
         class="d-flex d-md-none"
         @click="drawer = !drawer"
       ></v-app-bar-nav-icon>
-    </v-container>
+      
+    </div>
   </v-app-bar>
 
   <!-- Mobile Navigation Drawer... -->
