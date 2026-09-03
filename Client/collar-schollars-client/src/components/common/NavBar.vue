@@ -21,7 +21,7 @@ const logoSize = '96px';
     <div style="width: 100%; display: flex; align-items: center; padding: 0 20px;">
       <router-link to="/" style="display:flex; align-items:center; gap:12px; text-decoration:none;">
         <v-img :src="logoImg" :style="{ width: logoSize, height: logoSize }" class="rounded" contain></v-img>
-        <div style="font-weight:700; color:var(--color-heading); font-size:1.15rem">Collar Scholars</div>
+        <div style="font-weight:700; color:#1c517d; font-size:1.15rem">Collar Scholars</div>
       </router-link>
 
       <v-spacer></v-spacer>
