@@ -62,7 +62,7 @@ const imageLoaded = ref(false);
 
         <div class="d-flex align-center justify-center gap-4 mt-6 w-100">
           <v-btn
-            style="background: var(--color-accent-2); color: #fff; border-radius: 999px;"
+            style="background: var(--color-accent-2); color: #111; border-radius: 999px;"
             class="text-none px-6 elevation-2"
           >
             Follow
