@@ -48,12 +48,11 @@ import aboutPic from "../../assets/images/about-pic.png";
 
     <!-- About Section -->
     <v-container id="about" class="py-16">
-      <h2 class="text-h3 text-center mb-10 font-weight-medium">About Us</h2>
-      <v-row align="center" justify="center" class="px-md-10">
-        <v-col cols="12" md="6" class="text-center text-md-left px-4">
+      <h2 class="about-title text-h2 text-left mb-10 font-weight-black">About Us</h2>
+      <v-row align="center" justify="start" class="about-row px-0">
+        <v-col cols="12" md="7" class="text-center text-md-left px-0 pr-md-6">
           <p
-            class="text-h6 text-grey-darken-3 font-weight-regular line-height-relaxed mx-auto"
-            style="max-width: 600px"
+            class="about-copy text-h6 text-grey-darken-3 font-weight-regular line-height-relaxed mx-auto"
           >
             Collar Scholars at the University of Arkansas is a registered student
             organization dedicated to raising and preparing future service dogs in
@@ -72,13 +71,13 @@ import aboutPic from "../../assets/images/about-pic.png";
             and companionship.
           </p>
         </v-col>
-        <v-col cols="12" md="6" class="text-center">
+        <v-col cols="12" md="5" class="text-center pl-md-6">
           <!-- 3. Bind the About picture -->
           <v-img
             :src="aboutPic"
             alt="Profile picture"
-            max-width="640"
-            class="rounded-xl mx-auto elevation-4"
+            max-width="900"
+            class="about-image rounded-xl mx-auto elevation-4"
           ></v-img>
         </v-col>
       </v-row>
@@ -99,6 +98,32 @@ import aboutPic from "../../assets/images/about-pic.png";
 }
 .line-height-relaxed {
   line-height: 1.6;
+}
+.about-title {
+  position: relative;
+  width: fit-content;
+  letter-spacing: 0.02em;
+}
+.about-title::after {
+  display: block;
+  width: 4rem;
+  height: 0.3rem;
+  margin-top: 0.5rem;
+  content: '';
+  background-color: #ffd166;
+  border-radius: 0.2rem;
+}
+.about-copy {
+  max-width: 960px;
+}
+.about-image {
+  width: 100%;
+}
+@media (min-width: 960px) {
+  .about-image {
+    width: 115%;
+    max-width: none;
+  }
 }
 </style>
 
