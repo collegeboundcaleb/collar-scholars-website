@@ -70,19 +70,23 @@ const involvementOptions = [
     class="py-16"
   >
     <v-container>
-      <v-row>
+      <v-row class="involvement-grid">
         <!-- Loop through our data array to generate the responsive grid -->
         <v-col
           v-for="(option, index) in involvementOptions"
           :key="index"
           cols="12"
           sm="6"
-          md="4"
+          md="6"
           lg="3"
           class="d-flex"
         >
           <!-- v-card with hover effect replacing the custom info-container -->
-          <v-card class="d-flex flex-column w-100 rounded-xl pa-2" elevation="2" hover>
+          <v-card
+            class="involvement-card d-flex flex-column w-100 rounded-xl pa-4"
+            elevation="2"
+            hover
+          >
             <v-card-title
               class="text-h6 font-weight-bold text-wrap"
               style="color: #003d80"
@@ -117,6 +121,14 @@ const involvementOptions = [
 </template>
 
 <style scoped>
+.involvement-grid {
+  row-gap: 24px;
+}
+
+.involvement-card {
+  min-height: 240px;
+}
+
 .line-height-relaxed {
   line-height: 1.6;
 }
