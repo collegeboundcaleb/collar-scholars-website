@@ -17,18 +17,6 @@ import defaultDogImg from "../../assets/images/caninecompanionslogo.png"; // Fal
 
 const currentRaisers: Raiser[] = [
   {
-    id: "yang",
-    raisersName: "Raiden",
-    dogName: "Yang",
-    dateStr: "Began Raising January, 2026",
-    bio:
-      "Meet Raiden and future service dog Yang! Yang is a young, bright girl with boundless energy and a zest for life. Under Raiden's dedicated guidance, this spirited pup is channeling all that youthful enthusiasm into learning her foundational commands and experiencing new environments.",
-    imageSrc: yangImg,
-    instagramLink: "https://www.instagram.com/servicedogbill/",
-    facebookLink:
-      "https://www.facebook.com/people/Canine-Companions-Collar-Scholars-at-UARK/61557774277922/?_rdr",
-  },
-  {
     id: "tiki",
     raisersName: "Deni",
     dogName: "Tiki",
@@ -41,28 +29,50 @@ const currentRaisers: Raiser[] = [
       "https://www.facebook.com/people/Canine-Companions-Collar-Scholars-at-UARK/61557774277922/?_rdr",
   },
   {
-    id: "rainbow",
-    raisersName: "Lily",
-    dogName: "Rainbow",
-    dateStr: "Began Raising November, 2025",
+    id: "yang",
+    raisersName: "Raiden",
+    dogName: "Yang",
+    dateStr: "Began Raising January, 2026",
     bio:
-      "As a dedicated volunteer puppy raiser for Canine Companions, Lily spends her days providing a loving home, teaching foundational skills, and socializing Rainbow for a future of purposeful work.",
-    imageSrc: rainbowImg,
-    instagramLink: "https://www.instagram.com/impactfulservice/",
+      "Meet Raiden and future service dog Yang! Yang is a young, bright girl with boundless energy and a zest for life. Under Raiden's dedicated guidance, this spirited pup is channeling all that youthful enthusiasm into learning her foundational commands and experiencing new environments.",
+    imageSrc: yangImg,
+    instagramLink: "https://www.instagram.com/servicedogbill/",
+    facebookLink:
+      "https://www.facebook.com/people/Canine-Companions-Collar-Scholars-at-UARK/61557774277922/?_rdr",
+  },
+  {
+    id: "cyrus",
+    raisersName: "Megan, Amelia",
+    dogName: "Cyrus",
+    dateStr: "Began Raising 2026",
+    bio:
+      "Meet Megan, Amelia, and future service dog Cyrus! They are building Cyrus's confidence through foundational training, new experiences, and plenty of care as he grows toward his future as a service dog.",
+    imageSrc: defaultDogImg,
     facebookLink:
       "https://www.facebook.com/people/Canine-Companions-Collar-Scholars-at-UARK/61557774277922/?_rdr",
   },
   {
     id: "koi",
-    raisersName: "Caleb",
+    raisersName: "Caleb & Abby",
     dogName: "Koi",
     dateStr: "Began Raising May, 2026",
     bio:
-      "Meet Koi! Caleb's newest future service dog. Koi is currently working hard on mastering foundational skills, exploring new environments, and bringing a lot of joy to the puppy raising journey.",
+      "Meet Koi! Caleb and Abby's newest future service dog. Koi is currently working hard on mastering foundational skills, exploring new environments, and bringing a lot of joy to their puppy raising journey.",
     imageSrc: defaultDogImg, // Update this once you add Koi's image to the assets folder
     facebookLink:
       "https://www.facebook.com/people/Canine-Companions-Collar-Scholars-at-UARK/61557774277922/?_rdr",
     // Just add Koi's Instagram link here once the handle is finalized!
+  },
+  {
+    id: "nordic",
+    raisersName: "Ivy",
+    dogName: "Nordic",
+    dateStr: "Began Raising 2026",
+    bio:
+      "Meet Ivy and future service dog Nordic! Together they are working on foundational skills, exploring new environments, and preparing Nordic for a future of purposeful work.",
+    imageSrc: defaultDogImg,
+    facebookLink:
+      "https://www.facebook.com/people/Canine-Companions-Collar-Scholars-at-UARK/61557774277922/?_rdr",
   },
 ];
 
@@ -76,6 +86,18 @@ const alumniRaisers: Raiser[] = [
       "Stash embraced life with gusto, whether romping on walks or crunching on ice cubes. After being raised with boundless energy by Caleb and Abby, Stash has officially matriculated and taken the next big step in his professional journey!",
     imageSrc: stashImg,
     instagramLink: "https://www.instagram.com/stashanddash_/",
+    facebookLink:
+      "https://www.facebook.com/people/Canine-Companions-Collar-Scholars-at-UARK/61557774277922/?_rdr",
+  },
+  {
+    id: "rainbow",
+    raisersName: "Lily",
+    dogName: "Rainbow",
+    dateStr: "Selected as a Breeder",
+    bio:
+      "Rainbow was selected as a breeder for Canine Companions, an exciting recognition of her health, temperament, and potential to help shape future generations of service dogs.",
+    imageSrc: rainbowImg,
+    instagramLink: "https://www.instagram.com/impactfulservice/",
     facebookLink:
       "https://www.facebook.com/people/Canine-Companions-Collar-Scholars-at-UARK/61557774277922/?_rdr",
   },

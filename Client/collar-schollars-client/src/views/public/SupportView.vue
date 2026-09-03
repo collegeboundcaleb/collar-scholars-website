@@ -8,10 +8,10 @@ import donateImage from "../../assets/images/donateImageStash.png";
     <v-container>
       <v-row align="center" justify="center" class="gap-4">
         <!-- Text and Donation Links Card -->
-        <v-col cols="12" md="5" class="d-flex justify-center">
+        <v-col cols="12" md="6" class="d-flex justify-center text-side">
           <v-card
             class="pa-8 pa-md-10 rounded-xl elevation-4 text-center border-card"
-            max-width="500"
+            max-width="600"
           >
             <h2 class="text-h3 font-weight-bold mb-4" style="color: #333">
               Support Collar Scholars Canine Companions
@@ -25,15 +25,6 @@ import donateImage from "../../assets/images/donateImageStash.png";
 
             <!-- Donation Buttons -->
             <div class="d-flex flex-wrap justify-center gap-3">
-              <v-btn
-                color="#4a90e2"
-                size="large"
-                rounded="lg"
-                class="text-white text-none font-weight-bold px-6 elevation-2"
-              >
-                Venmo
-              </v-btn>
-
               <v-btn
                 href="https://www.amazon.com/hz/wishlist/ls/1J00TEEIHV1PI?ref_=wl_share"
                 target="_blank"
@@ -60,7 +51,7 @@ import donateImage from "../../assets/images/donateImageStash.png";
         </v-col>
 
         <!-- Image Side -->
-        <v-col cols="12" md="6" class="d-flex justify-center mt-6 mt-md-0">
+        <v-col cols="12" md="6" class="d-flex justify-center mt-6 mt-md-0 image-side">
           <v-img
             :src="donateImage"
             alt="Service dog in training"
@@ -85,6 +76,17 @@ import donateImage from "../../assets/images/donateImageStash.png";
 
 .line-height-relaxed {
   line-height: 1.6;
+}
+
+@media (min-width: 960px) {
+  .text-side .border-card {
+    width: calc(100% + 48px);
+    margin-left: -48px;
+  }
+
+  .image-side {
+    padding-left: 24px;
+  }
 }
 
 /* Helper for button spacing */

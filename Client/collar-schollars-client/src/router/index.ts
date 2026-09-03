@@ -13,6 +13,7 @@ const router = createRouter({
     { path: "/events", name: "events", component: EventsView },
     { path: "/raisers", name: "raisers", component: RaisersView },
     { path: "/support", name: "support", component: SupportView }, // 2. Add the route
+    { path: "/sitter-signup", name: "sitter-signup", component: () => import("../views/private/SitterSignUp.vue") },
   ],
 });
 
