@@ -9,6 +9,9 @@
   --vt-c-black-mute: #282828;
 
   --vt-c-indigo: #2c3e50;
+  --vt-accent-coral: #FF6B6B;
+  --vt-accent-teal: #2AB7A9;
+  --vt-accent-yellow: #FFD166;
 
   --vt-c-divider-light-1: rgba(60, 60, 60, 0.29);
   --vt-c-divider-light-2: rgba(60, 60, 60, 0.12);
@@ -23,15 +26,19 @@
 
 /* semantic color variables for this project */
 :root {
-  --color-background: var(--vt-c-white);
+  --color-background: #FAFBFD;
   --color-background-soft: var(--vt-c-white-soft);
-  --color-background-mute: var(--vt-c-white-mute);
+  --color-background-mute: #F3F6F9;
 
-  --color-border: var(--vt-c-divider-light-2);
-  --color-border-hover: var(--vt-c-divider-light-1);
+  --color-border: rgba(34, 43, 50, 0.06);
+  --color-border-hover: rgba(34, 43, 50, 0.12);
 
-  --color-heading: var(--vt-c-text-light-1);
-  --color-text: var(--vt-c-text-light-1);
+  --color-heading: #0F1724;
+  --color-text: rgba(15, 23, 36, 0.9);
+
+  --color-accent: var(--vt-accent-teal);
+  --color-accent-2: var(--vt-accent-coral);
+  --color-cta: var(--vt-accent-yellow);
 
   --section-gap: 160px;
 }
