@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 // 1. Import the background and about pictures
 import groupPic from "../../assets/images/groupPicture.jpg";
 import aboutPic from "../../assets/images/about-pic.png";
@@ -10,6 +10,7 @@ import aboutPic from "../../assets/images/about-pic.png";
     <v-img
       :src="groupPic"
       cover
+      position="center 35%"
       class="d-flex align-center justify-center text-center text-white hero-bg"
       height="95vh"
       gradient="to bottom, rgba(0,0,0,.2), rgba(0,0,0,.4)"
@@ -22,7 +23,7 @@ import aboutPic from "../../assets/images/about-pic.png";
           Join us in raising service dogs and changing lives—one paw at a time!
         </p>
 
-        <div class="d-flex justify-center flex-wrap gap-4 mt-8">
+        <div class="d-flex justify-center flex-wrap gap-6 mt-12">
           <v-btn
             color="#FFD166"
             size="x-large"
@@ -49,7 +50,7 @@ import aboutPic from "../../assets/images/about-pic.png";
     <v-container id="about" class="py-16">
       <h2 class="text-h3 text-center mb-10 font-weight-medium">About Us</h2>
       <v-row align="center" justify="center" class="px-md-10">
-        <v-col cols="12" md="7" class="text-center text-md-left px-4">
+        <v-col cols="12" md="6" class="text-center text-md-left px-4">
           <p
             class="text-h6 text-grey-darken-3 font-weight-regular line-height-relaxed mx-auto"
             style="max-width: 600px"
@@ -71,13 +72,13 @@ import aboutPic from "../../assets/images/about-pic.png";
             and companionship.
           </p>
         </v-col>
-        <v-col cols="12" md="5" class="text-center">
+        <v-col cols="12" md="6" class="text-center">
           <!-- 3. Bind the About picture -->
           <v-img
             :src="aboutPic"
             alt="Profile picture"
-            max-width="400"
-            class="rounded-xl mx-auto elevation-2"
+            max-width="640"
+            class="rounded-xl mx-auto elevation-4"
           ></v-img>
         </v-col>
       </v-row>
@@ -100,3 +101,4 @@ import aboutPic from "../../assets/images/about-pic.png";
   line-height: 1.6;
 }
 </style>
+

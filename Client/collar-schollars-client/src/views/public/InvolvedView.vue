@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 // Data array containing all the card details from the original HTML
 const involvementOptions = [
   {

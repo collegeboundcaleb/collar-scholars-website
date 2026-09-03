@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 // Explicitly importing images forces Vite to process and bundle them correctly
 import emailImg from "@/assets/images/email.webp";
 import instagramImg from "@/assets/images/instagram.webp";
@@ -42,3 +42,10 @@ import hogsyncImg from "@/assets/images/hogsync.webp";
     </v-row>
   </v-container>
 </template>
+
+<style scoped>
+.contact-btn { text-decoration: none; color: inherit; padding: 6px 10px; border-radius: 8px; display: inline-flex; align-items:center; transition: background .12s ease; }
+.contact-btn:hover { background: rgba(0,0,0,0.04); }
+.contact-label { margin-left: 8px; font-weight:600; color: var(--color-heading); }
+</style>
+
