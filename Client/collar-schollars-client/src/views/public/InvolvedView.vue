@@ -69,7 +69,7 @@ const involvementOptions = [
     style="background: linear-gradient(135deg, #f5faff, #ffffff); min-height: 85vh"
     class="py-16"
   >
-    <v-container>
+    <v-container class="involvement-container">
       <v-row class="involvement-grid">
         <!-- Loop through our data array to generate the responsive grid -->
         <v-col
@@ -121,6 +121,10 @@ const involvementOptions = [
 </template>
 
 <style scoped>
+.involvement-container {
+  max-width: 1500px !important;
+}
+
 .involvement-grid {
   row-gap: 24px;
 }
