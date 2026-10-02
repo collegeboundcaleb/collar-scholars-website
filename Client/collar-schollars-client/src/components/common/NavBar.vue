@@ -38,11 +38,12 @@ const logoSize = '96px';
           {{ link.title }}
         </v-btn>
         <v-btn
-          to="/sitter-signup"
-          variant="text"
-          class="mx-2 text-capitalize font-weight-medium"
+          to="/portal"
+          variant="flat"
+          class="portal-nav-button mx-2 text-capitalize font-weight-bold"
+          style="background-color: #003b5c; color: #fff; border: 2px solid #fdbb30; border-radius: 999px; padding: 0 18px;"
         >
-          Log In
+          Portal
         </v-btn>
       </div>
 

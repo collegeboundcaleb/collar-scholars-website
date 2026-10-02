@@ -1,20 +1,11 @@
 <template>
   <div class="scheduler-container">
     
-    <!-- Header & Toggle -->
+    <!-- Header -->
     <header class="header">
       <div class="brand">
         <span class="logo-icon">🐾</span>
         <h2>Collar Scholars</h2>
-      </div>
-      
-      <div class="role-toggle">
-        <span :class="{ 'active': !isRaiser }">Sitter</span>
-        <label class="toggle-switch">
-          <input type="checkbox" v-model="isRaiser" />
-          <span class="slider"></span>
-        </label>
-        <span :class="{ 'active': isRaiser }">Raiser</span>
       </div>
     </header>
 
@@ -191,17 +182,31 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, computed, reactive } from 'vue'
 
-const isRaiser = ref(false) 
+type Role = 'sitter' | 'raiser';
+type Shift = {
+  id: number;
+  date: string;
+  startTime: string;
+  endTime: string;
+  dogName: string;
+  isRecurring: boolean;
+  isHighPriority: boolean;
+  sitter: string | null;
+};
+type ShiftGroups = Record<string, Shift[]>;
+
+const props = defineProps<{ role?: Role }>();
+const isRaiser = props.role === 'raiser';
 const isEditing = ref(false)
 const showSitterModal = ref(false)
 const showRaiserModal = ref(false)
 const showCancelModal = ref(false)
-const selectedShift = ref(null)
+const selectedShift = ref<Shift | null>(null)
 
-const shifts = ref([
+const shifts = ref<Shift[]>([
   { id: 1, date: '2026-08-25', startTime: '10:00', endTime: '12:30', dogName: 'Koi', isRecurring: false, isHighPriority: false, sitter: null },
   { id: 2, date: '2026-08-25', startTime: '14:00', endTime: '16:00', dogName: 'Bella', isRecurring: true, isHighPriority: false, sitter: 'Emma' },
   { id: 3, date: '2026-08-26', startTime: '09:00', endTime: '11:00', dogName: 'Stash', isRecurring: true, isHighPriority: true, sitter: null },
@@ -212,7 +217,7 @@ const sitterForm = reactive({ startTime: '', endTime: '' })
 const raiserForm = reactive({ dogName: '', date: '', startTime: '', endTime: '', isRecurring: false, isHighPriority: false })
 
 const groupedShifts = computed(() => {
-  return shifts.value
+  return [...shifts.value]
     .sort((a, b) => {
       const timeA = new Date(`${a.date}T${a.startTime}`);
       const timeB = new Date(`${b.date}T${b.startTime}`);
@@ -224,10 +229,10 @@ const groupedShifts = computed(() => {
       }
       
       // 2. Otherwise sort chronologically
-      return timeA - timeB;
+      return timeA.getTime() - timeB.getTime();
     })
-    .reduce((groups, shift) => {
-      const [year, month, day] = shift.date.split('-');
+    .reduce<ShiftGroups>((groups, shift) => {
+      const [year = 0, month = 1, day = 1] = shift.date.split('-').map(Number);
       const dateObj = new Date(year, month - 1, day);
       const dateStr = dateObj.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
       if (!groups[dateStr]) groups[dateStr] = []
@@ -236,33 +241,33 @@ const groupedShifts = computed(() => {
     }, {})
 })
 
-const formatTime = (timeStr) => {
+const formatTime = (timeStr: string) => {
   if (!timeStr) return '';
-  const [hours, minutes] = timeStr.split(':');
+  const [hours = '0', minutes = '00'] = timeStr.split(':');
   const h = parseInt(hours);
   const ampm = h >= 12 ? 'PM' : 'AM';
   const h12 = h % 12 || 12;
   return `${h12}:${minutes} ${ampm}`;
 }
 
-const calculateHours = (start, end) => {
+const calculateHours = (start: string, end: string) => {
   if (!start || !end) return 0;
-  const [startH, startM] = start.split(':').map(Number);
-  const [endH, endM] = end.split(':').map(Number);
+  const [startH = 0, startM = 0] = start.split(':').map(Number);
+  const [endH = 0, endM = 0] = end.split(':').map(Number);
   let diff = (endH + endM/60) - (startH + startM/60);
   if (diff < 0) diff += 24; 
   return Math.max(0, Math.round(diff * 4) / 4); 
 }
 
-const getMinutesFromTime = (timeStr) => {
-  const [h, m] = timeStr.split(':').map(Number);
+const getMinutesFromTime = (timeStr: string) => {
+  const [h = 0, m = 0] = timeStr.split(':').map(Number);
   return (h * 60) + m;
 }
 
-const handleShiftClick = (shift) => {
+const handleShiftClick = (shift: Shift) => {
   selectedShift.value = shift;
   
-  if (isRaiser.value) {
+  if (isRaiser) {
     isEditing.value = true;
     Object.assign(raiserForm, shift);
     showRaiserModal.value = true;
@@ -283,11 +288,13 @@ const openCreateModal = () => {
 }
 
 const confirmSignUp = () => {
-  if (!selectedShift.value) return;
-  const index = shifts.value.findIndex(s => s.id === selectedShift.value.id);
+  const selected = selectedShift.value;
+  if (!selected) return;
+  const index = shifts.value.findIndex(s => s.id === selected.id);
   if (index === -1) return;
 
   const originalShift = shifts.value[index];
+  if (!originalShift) return;
   
   const newStartMins = getMinutesFromTime(sitterForm.startTime);
   const newEndMins = getMinutesFromTime(sitterForm.endTime);
@@ -321,19 +328,22 @@ const confirmSignUp = () => {
 }
 
 const cancelSignUp = () => {
-  if (!selectedShift.value) return;
-  const index = shifts.value.findIndex(s => s.id === selectedShift.value.id);
-  if (index !== -1) shifts.value[index].sitter = null;
+  const selected = selectedShift.value;
+  if (!selected) return;
+  const index = shifts.value.findIndex(s => s.id === selected.id);
+  if (index !== -1 && shifts.value[index]) shifts.value[index].sitter = null;
   closeModals();
 }
 
 const saveShift = () => {
   if(!raiserForm.dogName || !raiserForm.date) return; 
   
-  if (isEditing.value && selectedShift.value) {
-    const index = shifts.value.findIndex(s => s.id === selectedShift.value.id);
+  const selected = selectedShift.value;
+  if (isEditing.value && selected) {
+    const index = shifts.value.findIndex(s => s.id === selected.id);
     if (index !== -1) {
-      shifts.value[index] = { ...shifts.value[index], ...raiserForm };
+      const currentShift = shifts.value[index];
+      if (currentShift) shifts.value[index] = { ...currentShift, ...raiserForm };
     }
   } else {
     shifts.value.push({
@@ -346,8 +356,9 @@ const saveShift = () => {
 }
 
 const deleteShift = () => {
-  if (selectedShift.value) {
-    shifts.value = shifts.value.filter(s => s.id !== selectedShift.value.id);
+  const selected = selectedShift.value;
+  if (selected) {
+    shifts.value = shifts.value.filter(s => s.id !== selected.id);
   }
   closeModals();
 }
@@ -389,23 +400,6 @@ const closeModals = () => {
 .brand { display: flex; align-items: center; gap: 12px; }
 .logo-icon { font-size: 2em; }
 .brand h2 { margin: 0; font-size: 1.5em; font-weight: 800; color: #4F46E5; letter-spacing: -0.5px;}
-
-.role-toggle { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 0.95em; color: var(--text-muted); }
-.role-toggle .active { color: var(--text-main); }
-
-.toggle-switch { position: relative; display: inline-block; width: 52px; height: 28px; }
-.toggle-switch input { opacity: 0; width: 0; height: 0; }
-.slider {
-  position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
-  background-color: var(--border); transition: .3s; border-radius: 34px;
-}
-.slider:before {
-  position: absolute; content: ""; height: 20px; width: 20px; left: 4px; bottom: 4px;
-  background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2);
-}
-input:checked + .slider { background-color: #4F46E5; }
-input:not(:checked) + .slider { background-color: #0D9488; }
-input:checked + .slider:before { transform: translateX(24px); }
 
 /* Action Areas */
 .action-area { padding: 32px 24px; display: flex; flex-direction: column; gap: 16px; color: var(--text-main); }
