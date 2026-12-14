@@ -1,528 +1,1533 @@
-<template>
-  <div class="scheduler-container">
-    
-    <!-- Header & Toggle -->
-    <header class="header">
-      <div class="brand">
-        <span class="logo-icon">🐾</span>
-        <h2>Collar Scholars</h2>
-      </div>
-      
-      <div class="role-toggle">
-        <span :class="{ 'active': !isRaiser }">Sitter</span>
-        <label class="toggle-switch">
-          <input type="checkbox" v-model="isRaiser" />
-          <span class="slider"></span>
-        </label>
-        <span :class="{ 'active': isRaiser }">Raiser</span>
-      </div>
-    </header>
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import { authProfile, authUser } from "@/lib/auth";
+import QuarterHourDateTimeField from "@/components/common/QuarterHourDateTimeField.vue";
+import type { AvailabilityBlock, Dog, OpenInterval, RequestWithDetails } from "@/types/app";
+import type { ReservedInterval } from "@/types/app";
+import { listDogsForSitting } from "@/services/dogs";
+import {
+  cancelSittingRequest,
+  completeSittingRequest,
+  createAvailabilityBlock,
+  createSittingRequest,
+  decideSittingRequest,
+  deleteAvailabilityBlock,
+  getOpenIntervals,
+  listAvailabilityBlocks,
+  listReservedIntervals,
+  listSittingRequests,
+  removeAcceptedSitting,
+  sendSittingNotification,
+  updateAvailabilityBlock,
+} from "@/services/scheduling";
+import {
+  listMyFeedbackRequestIds,
+  sendSitterFeedbackNotification,
+  submitSitterFeedback,
+} from "@/services/sitterFeedback";
 
-    <!-- Action Areas -->
-    <div v-if="isRaiser" class="action-area raiser-header">
-      <div class="action-text">
-        <h3>Manage Shift Schedule</h3>
-        <p>Create new times or tap an existing shift to edit/delete.</p>
-      </div>
-      <button class="btn-action" @click="openCreateModal">
-        + Create New Time Slot
-      </button>
-    </div>
-    <div v-else class="action-area sitter-header">
-      <div class="action-text">
-        <h3>Available Sitting Opportunities</h3>
-        <p>Select a shift below to sign up.</p>
-      </div>
-      <div class="hours-chip">Earn Service Hours!</div>
-    </div>
+type SheetTab = "available" | "my-requests" | "received";
 
-    <!-- Responsive Grid List -->
-    <div class="shifts-wrapper">
-      <div v-if="Object.keys(groupedShifts).length === 0" class="empty-state">
-        No shifts available right now. Check back later!
-      </div>
+const blocks = ref<AvailabilityBlock[]>([]);
+const requests = ref<RequestWithDetails[]>([]);
+const reservations = ref<ReservedInterval[]>([]);
+const dogs = ref<Dog[]>([]);
+const tab = ref<SheetTab>("available");
+const loading = ref(true);
+const saving = ref(false);
+const errorMessage = ref("");
+const noticeMessage = ref("");
+const notificationWarning = ref("");
+const availabilityDialog = ref(false);
+const requestDialog = ref(false);
+const completionDialog = ref(false);
+const feedbackDialog = ref(false);
+const editingBlockId = ref<string | null>(null);
+const selectedInterval = ref<OpenInterval | null>(null);
+const selectedCompletionRequest = ref<RequestWithDetails | null>(null);
+const selectedFeedbackRequest = ref<RequestWithDetails | null>(null);
+const feedbackRequestIds = ref(new Set<string>());
+const failedFeedbackEmailIds = ref(new Set<string>());
+const currentTime = ref(Date.now());
+let clockInterval: ReturnType<typeof setInterval> | undefined;
 
-      <div v-for="(dayShifts, date) in groupedShifts" :key="date" class="day-group">
-        <div class="date-header">
-          <span class="date-text">{{ date }}</span>
-          <span class="date-line"></span>
-        </div>
-        
-        <div class="day-shifts-grid">
-          <div 
-            v-for="shift in dayShifts" 
-            :key="shift.id" 
-            class="shift-card"
-            :class="{ 
-              'clickable': isRaiser || (!shift.sitter || shift.sitter === 'Current User (You)'), 
-              'filled': shift.sitter && shift.sitter !== 'Current User (You)',
-              'my-shift': shift.sitter === 'Current User (You)',
-              'urgent': shift.isHighPriority && !shift.sitter
-            }"
-            @click="handleShiftClick(shift)"
-          >
-            <div class="shift-main">
-              <div class="avatar">{{ shift.dogName.charAt(0) }}</div>
-              <div class="shift-info">
-                <span class="dog-name">{{ shift.dogName }}</span>
-                <span class="time">{{ formatTime(shift.startTime) }} - {{ formatTime(shift.endTime) }}</span>
-                <div class="tags">
-                  <span v-if="shift.isHighPriority && !shift.sitter" class="badge urgent-badge">⭐ Priority</span>
-                  <span v-if="shift.isRecurring && isRaiser" class="badge recurring">🔁 Weekly</span>
-                </div>
-              </div>
-            </div>
-            
-            <div class="shift-meta">
-              <span class="service-hours">⏱ {{ calculateHours(shift.startTime, shift.endTime) }} hrs</span>
-              
-              <div class="status-indicator">
-                <span v-if="shift.sitter === 'Current User (You)'" class="badge mine">Your Shift</span>
-                <span v-else-if="shift.sitter" class="badge filled">Filled by {{ shift.sitter }}</span>
-                <span v-else class="badge needed">Open Slot</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+const availabilityForm = reactive({
+  dogId: "",
+  startsAt: "",
+  endsAt: "",
+  highPriority: false,
+});
+const requestForm = reactive({ startsAt: "", endsAt: "" });
+const completionForm = reactive({ startsAt: "", endsAt: "" });
+const feedbackForm = reactive({
+  sitterName: authProfile.value?.display_name || "",
+  volunteerHours: 0,
+  adjustmentNotes: "",
+  childrenPetsNotes: "",
+  groomingNotes: "",
+  greetingNotes: "",
+  publicConfidenceNotes: "",
+  doorwayBehavior: [] as string[],
+  furnitureNotes: "",
+  bathroomNotes: "",
+  biggestIssue: "",
+  overallBehavior: "",
+  additionalComments: "",
+});
 
-    <!-- Sitter Sign Up Modal -->
-    <div v-if="showSitterModal" class="modal-overlay" @click.self="closeModals">
-      <div class="modal">
-        <div class="modal-header">
-          <h3>Sit for {{ selectedShift?.dogName }} 🐶</h3>
-          <button class="close-btn" @click="closeModals">✕</button>
-        </div>
-        <p class="modal-sub">
-          <strong>Need to adjust the time?</strong> You can change the start and end times below if you are only taking a partial shift. (Leftover time will automatically be posted for other sitters).
-        </p>
-        
-        <div class="form-row">
-          <div class="form-group modern-input">
-            <label>Start Time</label>
-            <input type="time" step="900" v-model="sitterForm.startTime" />
-          </div>
-          <div class="form-group modern-input">
-            <label>End Time</label>
-            <input type="time" step="900" v-model="sitterForm.endTime" />
-          </div>
-        </div>
-
-        <div class="reward-box">
-          <span>Expected Service Hours:</span>
-          <strong>{{ calculateHours(sitterForm.startTime, sitterForm.endTime) }} hrs</strong>
-        </div>
-
-        <div class="modal-actions">
-          <button class="btn-sitter full-width" @click="confirmSignUp">Confirm Sitting Time</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Sitter Cancel Sign Up Modal -->
-    <div v-if="showCancelModal" class="modal-overlay" @click.self="closeModals">
-      <div class="modal">
-        <div class="modal-header">
-          <h3>Cancel Shift?</h3>
-          <button class="close-btn" @click="closeModals">✕</button>
-        </div>
-        <p class="modal-sub">
-          You are currently signed up to sit for <strong>{{ selectedShift?.dogName }}</strong>. Are you sure you want to drop this shift?
-        </p>
-        <div class="modal-actions form-row">
-          <button class="btn-secondary full-width" @click="closeModals">Keep Shift</button>
-          <button class="btn-danger full-width" @click="cancelSignUp">Drop Shift</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Raiser Create/Edit Shift Modal -->
-    <div v-if="showRaiserModal" class="modal-overlay" @click.self="closeModals">
-      <div class="modal">
-        <div class="modal-header">
-          <h3>{{ isEditing ? 'Edit Sitting Time' : 'Add Sitting Time' }}</h3>
-          <button class="close-btn" @click="closeModals">✕</button>
-        </div>
-        
-        <div class="form-group modern-input">
-          <label>Dog's Name</label>
-          <input type="text" v-model="raiserForm.dogName" placeholder="e.g. Koi" />
-        </div>
-        
-        <div class="form-group modern-input">
-          <label>Date</label>
-          <input type="date" v-model="raiserForm.date" />
-        </div>
-        
-        <div class="form-row">
-          <div class="form-group modern-input">
-            <label>Start Time</label>
-            <input type="time" step="900" v-model="raiserForm.startTime" />
-          </div>
-          <div class="form-group modern-input">
-            <label>End Time</label>
-            <input type="time" step="900" v-model="raiserForm.endTime" />
-          </div>
-        </div>
-
-        <div class="form-group custom-checkbox">
-          <label>
-            <input type="checkbox" v-model="raiserForm.isRecurring" />
-            <span class="checkmark indigo-check"></span>
-            Make this recurring weekly
-          </label>
-        </div>
-
-        <div class="form-group custom-checkbox urgent-checkbox">
-          <label>
-            <input type="checkbox" v-model="raiserForm.isHighPriority" />
-            <span class="checkmark orange-check"></span>
-            <span class="urgent-text">High Priority (Would really appreciate!)</span>
-          </label>
-        </div>
-
-        <div class="modal-actions form-row" style="margin-top: 32px;">
-          <button v-if="isEditing" class="btn-danger full-width" @click="deleteShift">Delete</button>
-          <button class="btn-raiser full-width" @click="saveShift">{{ isEditing ? 'Save Changes' : 'Publish Slot' }}</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</template>
-
-<script setup>
-import { ref, computed, reactive } from 'vue'
-
-const isRaiser = ref(false) 
-const isEditing = ref(false)
-const showSitterModal = ref(false)
-const showRaiserModal = ref(false)
-const showCancelModal = ref(false)
-const selectedShift = ref(null)
-
-const shifts = ref([
-  { id: 1, date: '2026-08-25', startTime: '10:00', endTime: '12:30', dogName: 'Koi', isRecurring: false, isHighPriority: false, sitter: null },
-  { id: 2, date: '2026-08-25', startTime: '14:00', endTime: '16:00', dogName: 'Bella', isRecurring: true, isHighPriority: false, sitter: 'Emma' },
-  { id: 3, date: '2026-08-26', startTime: '09:00', endTime: '11:00', dogName: 'Stash', isRecurring: true, isHighPriority: true, sitter: null },
-  { id: 4, date: '2026-08-26', startTime: '13:00', endTime: '17:00', dogName: 'Koi', isRecurring: false, isHighPriority: false, sitter: null }
-])
-
-const sitterForm = reactive({ startTime: '', endTime: '' })
-const raiserForm = reactive({ dogName: '', date: '', startTime: '', endTime: '', isRecurring: false, isHighPriority: false })
-
-const groupedShifts = computed(() => {
-  return shifts.value
-    .sort((a, b) => {
-      const timeA = new Date(`${a.date}T${a.startTime}`);
-      const timeB = new Date(`${b.date}T${b.startTime}`);
-      
-      // 1. If shifts are on the exact same date, sort Priority to the top (left)
-      if (a.date === b.date) {
-        if (a.isHighPriority && !b.isHighPriority) return -1;
-        if (!a.isHighPriority && b.isHighPriority) return 1;
-      }
-      
-      // 2. Otherwise sort chronologically
-      return timeA - timeB;
-    })
-    .reduce((groups, shift) => {
-      const [year, month, day] = shift.date.split('-');
-      const dateObj = new Date(year, month - 1, day);
-      const dateStr = dateObj.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
-      if (!groups[dateStr]) groups[dateStr] = []
-      groups[dateStr].push(shift)
-      return groups
-    }, {})
-})
-
-const formatTime = (timeStr) => {
-  if (!timeStr) return '';
-  const [hours, minutes] = timeStr.split(':');
-  const h = parseInt(hours);
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 || 12;
-  return `${h12}:${minutes} ${ampm}`;
+function getCentralParts(date: Date) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const get = (type: string) => {
+    const value = parts.find((part) => part.type === type)?.value;
+    if (!value) throw new Error("Could not format the Central Time value.");
+    return Number(value);
+  };
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: get("hour"),
+    minute: get("minute"),
+  };
 }
 
-const calculateHours = (start, end) => {
-  if (!start || !end) return 0;
-  const [startH, startM] = start.split(':').map(Number);
-  const [endH, endM] = end.split(':').map(Number);
-  let diff = (endH + endM/60) - (startH + startM/60);
-  if (diff < 0) diff += 24; 
-  return Math.max(0, Math.round(diff * 4) / 4); 
+const role = computed(() => authProfile.value?.role ?? null);
+const isRaiser = computed(() => role.value === "raiser");
+const isMaster = computed(() => role.value === "master");
+const canManage = computed(() => isRaiser.value || isMaster.value);
+const myDogIds = computed(() => new Set(dogs.value.map((dog) => dog.id)));
+const openIntervals = computed(() => getOpenIntervals(blocks.value, reservations.value));
+const blocksWithAvailability = computed(() =>
+  blocks.value
+    .map((block) => ({
+      block,
+      intervals: openIntervals.value.filter((interval) => interval.block.id === block.id),
+      activeRequests: requests.value.filter(
+        (request) =>
+          request.block_id === block.id &&
+          (request.status === "pending" ||
+            (request.status === "accepted" && !request.completed_at)),
+      ),
+    }))
+    .filter((entry) => entry.intervals.length > 0 || canManage.value),
+);
+const myRequests = computed(() =>
+  requests.value.filter((request) => request.sitter_user_id === authUser.value?.id),
+);
+const receivedRequests = computed(() =>
+  requests.value.filter(
+    (request) => isMaster.value || request.raiser_user_ids.includes(authUser.value?.id ?? ""),
+  ),
+);
+const pendingReceivedCount = computed(
+  () => receivedRequests.value.filter((request) => request.status === "pending").length,
+);
+
+function formatTime(dateTime: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "America/Chicago",
+  }).format(new Date(dateTime));
 }
 
-const getMinutesFromTime = (timeStr) => {
-  const [h, m] = timeStr.split(':').map(Number);
-  return (h * 60) + m;
+function formatDate(dateTime: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "America/Chicago",
+  }).format(new Date(dateTime));
 }
 
-const handleShiftClick = (shift) => {
-  selectedShift.value = shift;
-  
-  if (isRaiser.value) {
-    isEditing.value = true;
-    Object.assign(raiserForm, shift);
-    showRaiserModal.value = true;
-  } else {
-    if (shift.sitter === 'Current User (You)') {
-      showCancelModal.value = true;
-    } else if (!shift.sitter) {
-      sitterForm.startTime = shift.startTime;
-      sitterForm.endTime = shift.endTime;
-      showSitterModal.value = true;
+function formatDateTime(dateTime: string) {
+  return `${formatDate(dateTime)} · ${formatTime(dateTime)}`;
+}
+
+function toLocalDateTime(dateTime: string) {
+  const values = getCentralParts(new Date(dateTime));
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${values.year}-${pad(values.month)}-${pad(values.day)}T${pad(values.hour)}:${pad(values.minute)}`;
+}
+
+function fromLocalDateTime(dateTime: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(dateTime);
+  if (!match) throw new Error("Enter a valid Central Time start and end.");
+  const [, yearText, monthText, dayText, hourText, minuteText] = match;
+  const wanted = {
+    year: Number(yearText),
+    month: Number(monthText),
+    day: Number(dayText),
+    hour: Number(hourText),
+    minute: Number(minuteText),
+  };
+  const wallClockAsUtc = Date.UTC(
+    wanted.year,
+    wanted.month - 1,
+    wanted.day,
+    wanted.hour,
+    wanted.minute,
+  );
+  const values = getCentralParts(new Date(wallClockAsUtc));
+  const offset =
+    Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute) -
+    wallClockAsUtc;
+  const instant = new Date(wallClockAsUtc - offset);
+  const actual = getCentralParts(instant);
+  if (
+    actual.year !== wanted.year ||
+    actual.month !== wanted.month ||
+    actual.day !== wanted.day ||
+    actual.hour !== wanted.hour ||
+    actual.minute !== wanted.minute
+  ) {
+    throw new Error("That Central Time does not exist because of the daylight-saving clock change.");
+  }
+  return instant.toISOString();
+}
+
+function hasQuarterHourPrecision(value: string) {
+  const minute = Number(value.slice(-2));
+  return Number.isInteger(minute) && minute % 15 === 0;
+}
+
+function validateTimeRange(startsAt: string, endsAt: string) {
+  const start = new Date(fromLocalDateTime(startsAt)).getTime();
+  const end = new Date(fromLocalDateTime(endsAt)).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    throw new Error("The end time must be after the start time.");
+  }
+  if (start <= Date.now()) throw new Error("Choose a start time in the future.");
+  if (!hasQuarterHourPrecision(startsAt) || !hasQuarterHourPrecision(endsAt)) {
+    throw new Error("Choose times in 15-minute increments.");
+  }
+  if (end - start < 30 * 60_000) {
+    throw new Error("A sitting interval must be at least 30 minutes.");
+  }
+}
+
+async function refreshData() {
+  loading.value = true;
+  errorMessage.value = "";
+  try {
+    const [nextBlocks, nextRequests, nextReservations, nextDogs, submittedFeedbackIds] = await Promise.all([
+      listAvailabilityBlocks(),
+      listSittingRequests(),
+      listReservedIntervals(),
+      role.value && authUser.value
+        ? listDogsForSitting(role.value, authUser.value.id)
+        : Promise.resolve([]),
+      authUser.value
+        ? listMyFeedbackRequestIds(authUser.value.id)
+        : Promise.resolve(new Set<string>()),
+    ]);
+    blocks.value = nextBlocks;
+    requests.value = nextRequests;
+    reservations.value = nextReservations;
+    dogs.value = nextDogs;
+    feedbackRequestIds.value = submittedFeedbackIds;
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not load the sitting schedule.";
+  } finally {
+    loading.value = false;
+  }
+}
+
+function resetAvailabilityForm() {
+  Object.assign(availabilityForm, {
+    dogId: dogs.value[0]?.id ?? "",
+    startsAt: "",
+    endsAt: "",
+    highPriority: false,
+  });
+  editingBlockId.value = null;
+}
+
+function openCreateAvailability() {
+  resetAvailabilityForm();
+  availabilityDialog.value = true;
+}
+
+function openEditAvailability(block: AvailabilityBlock) {
+  editingBlockId.value = block.id;
+  Object.assign(availabilityForm, {
+    dogId: block.dog_id,
+    startsAt: toLocalDateTime(block.starts_at),
+    endsAt: toLocalDateTime(block.ends_at),
+    highPriority: block.high_priority,
+  });
+  availabilityDialog.value = true;
+}
+
+function openRequestDialog(interval: OpenInterval) {
+  selectedInterval.value = interval;
+  requestForm.startsAt = toLocalDateTime(interval.startsAt);
+  requestForm.endsAt = toLocalDateTime(interval.endsAt);
+  errorMessage.value = "";
+  requestDialog.value = true;
+}
+
+async function saveAvailability() {
+  errorMessage.value = "";
+  noticeMessage.value = "";
+  saving.value = true;
+  try {
+    validateTimeRange(availabilityForm.startsAt, availabilityForm.endsAt);
+    const input = {
+      dogId: availabilityForm.dogId,
+      startsAt: fromLocalDateTime(availabilityForm.startsAt),
+      endsAt: fromLocalDateTime(availabilityForm.endsAt),
+      highPriority: availabilityForm.highPriority,
+    };
+    if (!input.dogId) throw new Error("Select a dog assigned to you.");
+
+    if (editingBlockId.value) {
+      await updateAvailabilityBlock(editingBlockId.value, input);
+      noticeMessage.value = "Availability updated.";
+    } else {
+      await createAvailabilityBlock(input);
+      noticeMessage.value = "Availability posted.";
     }
+
+    availabilityDialog.value = false;
+    resetAvailabilityForm();
+    await refreshData();
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not save this availability.";
+  } finally {
+    saving.value = false;
   }
 }
 
-const openCreateModal = () => {
-  isEditing.value = false;
-  showRaiserModal.value = true;
-}
-
-const confirmSignUp = () => {
-  if (!selectedShift.value) return;
-  const index = shifts.value.findIndex(s => s.id === selectedShift.value.id);
-  if (index === -1) return;
-
-  const originalShift = shifts.value[index];
-  
-  const newStartMins = getMinutesFromTime(sitterForm.startTime);
-  const newEndMins = getMinutesFromTime(sitterForm.endTime);
-  const origStartMins = getMinutesFromTime(originalShift.startTime);
-  const origEndMins = getMinutesFromTime(originalShift.endTime);
-
-  if (newStartMins - origStartMins >= 20) {
-    shifts.value.push({
-      ...originalShift,
-      id: Date.now() + Math.random(),
-      endTime: sitterForm.startTime,
-      sitter: null
-    });
+async function removeAvailability(block: AvailabilityBlock) {
+  if (!window.confirm(`Remove ${block.dog_name}'s availability on ${formatDate(block.starts_at)}?`)) {
+    return;
   }
-
-  if (origEndMins - newEndMins >= 20) {
-    shifts.value.push({
-      ...originalShift,
-      id: Date.now() + Math.random(),
-      startTime: sitterForm.endTime,
-      sitter: null
-    });
+  errorMessage.value = "";
+  noticeMessage.value = "";
+  try {
+    await deleteAvailabilityBlock(block.id);
+    noticeMessage.value = "Availability removed.";
+    await refreshData();
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not remove this availability.";
   }
-
-  originalShift.startTime = sitterForm.startTime;
-  originalShift.endTime = sitterForm.endTime;
-  originalShift.sitter = 'Current User (You)';
-  originalShift.isHighPriority = false;
-
-  closeModals();
 }
 
-const cancelSignUp = () => {
-  if (!selectedShift.value) return;
-  const index = shifts.value.findIndex(s => s.id === selectedShift.value.id);
-  if (index !== -1) shifts.value[index].sitter = null;
-  closeModals();
+async function notifyAfterChange(
+  event: "request_created" | "request_decided" | "request_canceled" | "request_completed",
+  requestId: string,
+  successText: string,
+) {
+  notificationWarning.value = "";
+  try {
+    await sendSittingNotification(event, requestId);
+    noticeMessage.value = successText;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "Email delivery failed.";
+    noticeMessage.value = successText;
+    notificationWarning.value = `The action was saved, but an email notification could not be sent: ${detail}`;
+  }
 }
 
-const saveShift = () => {
-  if(!raiserForm.dogName || !raiserForm.date) return; 
-  
-  if (isEditing.value && selectedShift.value) {
-    const index = shifts.value.findIndex(s => s.id === selectedShift.value.id);
-    if (index !== -1) {
-      shifts.value[index] = { ...shifts.value[index], ...raiserForm };
+async function submitRequest() {
+  if (!selectedInterval.value) return;
+  errorMessage.value = "";
+  noticeMessage.value = "";
+  saving.value = true;
+  try {
+    validateTimeRange(requestForm.startsAt, requestForm.endsAt);
+    const startsAt = fromLocalDateTime(requestForm.startsAt);
+    const endsAt = fromLocalDateTime(requestForm.endsAt);
+    if (
+      new Date(startsAt) < new Date(selectedInterval.value.startsAt) ||
+      new Date(endsAt) > new Date(selectedInterval.value.endsAt)
+    ) {
+      throw new Error("Choose a time within the currently available interval.");
     }
-  } else {
-    shifts.value.push({
-      id: Date.now(),
-      ...raiserForm,
-      sitter: null
+
+    const requestId = await createSittingRequest({
+      blockId: selectedInterval.value.block.id,
+      startsAt,
+      endsAt,
     });
+    requestDialog.value = false;
+    await notifyAfterChange(
+      "request_created",
+      requestId,
+      "Your request is pending. The Raiser has been notified.",
+    );
+    await refreshData();
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not submit your sitting request.";
+  } finally {
+    saving.value = false;
   }
-  closeModals();
 }
 
-const deleteShift = () => {
-  if (selectedShift.value) {
-    shifts.value = shifts.value.filter(s => s.id !== selectedShift.value.id);
+async function handleDecision(request: RequestWithDetails, decision: "accepted" | "declined") {
+  errorMessage.value = "";
+  noticeMessage.value = "";
+  saving.value = true;
+  try {
+    await decideSittingRequest(request.id, decision);
+    await notifyAfterChange(
+      "request_decided",
+      request.id,
+      decision === "accepted"
+        ? "Request accepted. Remaining portions are available to other sitters."
+        : "Request declined. That time is available again.",
+    );
+    await refreshData();
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Could not decide this request.";
+  } finally {
+    saving.value = false;
   }
-  closeModals();
 }
 
-const closeModals = () => {
-  showSitterModal.value = false;
-  showRaiserModal.value = false;
-  showCancelModal.value = false;
-  selectedShift.value = null;
-  isEditing.value = false;
-  Object.assign(raiserForm, { dogName: '', date: '', startTime: '', endTime: '', isRecurring: false, isHighPriority: false });
+async function cancelRequest(request: RequestWithDetails, asManager = false) {
+  const isAcceptedRemoval = asManager && request.status === "accepted";
+  const prompt = isAcceptedRemoval
+    ? `Remove this accepted sitting for ${request.dog_name}? The sitter will be emailed. The completed record and any feedback will remain in the history.`
+    : `Cancel this sitting request for ${request.dog_name}? The time will become available again.`;
+  if (!window.confirm(prompt)) {
+    return;
+  }
+  errorMessage.value = "";
+  noticeMessage.value = "";
+  saving.value = true;
+  try {
+    if (isAcceptedRemoval) {
+      await removeAcceptedSitting(request.id);
+    } else {
+      await cancelSittingRequest(request.id);
+    }
+    await notifyAfterChange(
+      "request_canceled",
+      request.id,
+      isAcceptedRemoval
+        ? "Sitting removed. The sitter has been emailed; its record remains in history."
+        : "Sitting request canceled. The time is available again.",
+    );
+    await refreshData();
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Could not cancel this request.";
+  } finally {
+    saving.value = false;
+  }
 }
+
+function openCompletionDialog(request: RequestWithDetails) {
+  selectedCompletionRequest.value = request;
+  completionForm.startsAt = toLocalDateTime(request.request_start_at);
+  const completedThrough = Math.min(
+    new Date(request.request_end_at).getTime(),
+    Math.floor(currentTime.value / 900_000) * 900_000,
+  );
+  completionForm.endsAt = toLocalDateTime(new Date(completedThrough).toISOString());
+  errorMessage.value = "";
+  completionDialog.value = true;
+}
+
+async function completeRequest() {
+  if (!selectedCompletionRequest.value) return;
+  errorMessage.value = "";
+  noticeMessage.value = "";
+  saving.value = true;
+  try {
+    const request = selectedCompletionRequest.value;
+    const actualStartAt = fromLocalDateTime(completionForm.startsAt);
+    const actualEndAt = fromLocalDateTime(completionForm.endsAt);
+    const actualStart = new Date(actualStartAt).getTime();
+    const actualEnd = new Date(actualEndAt).getTime();
+
+    if (actualStart < new Date(request.request_start_at).getTime()) {
+      throw new Error("Actual start cannot be earlier than the approved start time.");
+    }
+    if (actualEnd > new Date(request.request_end_at).getTime()) {
+      throw new Error("Actual end cannot be later than the approved end time.");
+    }
+    if (actualStart >= actualEnd || actualEnd > Date.now()) {
+      throw new Error("Enter valid actual sitting times that have already ended.");
+    }
+    if (!hasQuarterHourPrecision(completionForm.startsAt) ||
+        !hasQuarterHourPrecision(completionForm.endsAt)) {
+      throw new Error("Choose actual times in 15-minute increments.");
+    }
+
+    await completeSittingRequest(request.id, actualStartAt, actualEndAt);
+    completionDialog.value = false;
+    selectedCompletionRequest.value = null;
+    await notifyAfterChange(
+      "request_completed",
+      request.id,
+      `Sitting completed for ${request.dog_name}; actual time was recorded.`,
+    );
+    await refreshData();
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not record sitting completion.";
+  } finally {
+    saving.value = false;
+  }
+}
+
+function canSubmitFeedback(request: RequestWithDetails) {
+  const sittingEndedAt = request.actual_end_at ?? request.request_end_at;
+  return (
+    request.status === "accepted" &&
+    new Date(sittingEndedAt).getTime() <= currentTime.value
+  );
+}
+
+function openFeedbackDialog(request: RequestWithDetails) {
+  selectedFeedbackRequest.value = request;
+  Object.assign(feedbackForm, {
+    sitterName: authProfile.value?.display_name || authProfile.value?.email || "",
+    volunteerHours: Number((
+      (new Date(request.actual_end_at ?? request.request_end_at).getTime() -
+        new Date(request.actual_start_at ?? request.request_start_at).getTime()) /
+      3_600_000
+    ).toFixed(2)),
+    adjustmentNotes: "",
+    childrenPetsNotes: "",
+    groomingNotes: "",
+    greetingNotes: "",
+    publicConfidenceNotes: "",
+    doorwayBehavior: [],
+    furnitureNotes: "",
+    bathroomNotes: "",
+    biggestIssue: "",
+    overallBehavior: "",
+    additionalComments: "",
+  });
+  errorMessage.value = "";
+  feedbackDialog.value = true;
+}
+
+function setDoorwayBehavior(answers: string[]) {
+  feedbackForm.doorwayBehavior = answers.slice(0, 2);
+}
+
+async function submitFeedback() {
+  const request = selectedFeedbackRequest.value;
+  if (!request) return;
+  errorMessage.value = "";
+  notificationWarning.value = "";
+  noticeMessage.value = "";
+  const requiredTextFields = [
+    feedbackForm.sitterName,
+    feedbackForm.adjustmentNotes,
+    feedbackForm.childrenPetsNotes,
+    feedbackForm.groomingNotes,
+    feedbackForm.greetingNotes,
+    feedbackForm.publicConfidenceNotes,
+    feedbackForm.furnitureNotes,
+    feedbackForm.bathroomNotes,
+    feedbackForm.biggestIssue,
+    feedbackForm.overallBehavior,
+    feedbackForm.additionalComments,
+  ];
+  if (requiredTextFields.some((value) => !value.trim())) {
+    errorMessage.value = "Complete every required feedback field before submitting.";
+    return;
+  }
+  if (
+    feedbackForm.doorwayBehavior.length === 0 ||
+    feedbackForm.doorwayBehavior.length > 2
+  ) {
+    errorMessage.value = "Choose one or two doorway behavior answers.";
+    return;
+  }
+  if (!Number.isFinite(feedbackForm.volunteerHours) || feedbackForm.volunteerHours <= 0) {
+    errorMessage.value = "Enter the volunteer hours for this sitting.";
+    return;
+  }
+
+  saving.value = true;
+  try {
+    await submitSitterFeedback({
+      requestId: request.id,
+      ...feedbackForm,
+    });
+    feedbackRequestIds.value = new Set([...feedbackRequestIds.value, request.id]);
+    feedbackDialog.value = false;
+    noticeMessage.value = "Sitter feedback saved.";
+    try {
+      await sendSitterFeedbackNotification(request.id);
+      failedFeedbackEmailIds.value.delete(request.id);
+      noticeMessage.value = "Sitter feedback saved and emailed to the primary Master.";
+    } catch (error) {
+      failedFeedbackEmailIds.value = new Set([...failedFeedbackEmailIds.value, request.id]);
+      const detail = error instanceof Error ? error.message : "Email delivery failed.";
+      notificationWarning.value = `Your feedback was saved, but the email could not be sent: ${detail}`;
+    }
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not save your sitter feedback.";
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function retryFeedbackEmail(requestId: string) {
+  notificationWarning.value = "";
+  saving.value = true;
+  try {
+    await sendSitterFeedbackNotification(requestId);
+    failedFeedbackEmailIds.value.delete(requestId);
+    noticeMessage.value = "Feedback email sent to the primary Master.";
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "Email delivery failed.";
+    notificationWarning.value = `The feedback remains saved, but the email could not be sent: ${detail}`;
+  } finally {
+    saving.value = false;
+  }
+}
+
+function canCancel(request: RequestWithDetails) {
+  const isParty =
+    request.sitter_user_id === authUser.value?.id ||
+    request.raiser_user_ids.includes(authUser.value?.id ?? "") ||
+    isMaster.value;
+  return (
+    isParty &&
+    (request.status === "pending" || request.status === "accepted") &&
+    !request.completed_at &&
+    new Date(request.request_start_at).getTime() > currentTime.value
+  );
+}
+
+function canManagerRemove(request: RequestWithDetails) {
+  return (
+    request.status === "accepted" &&
+    (isMaster.value || request.raiser_user_ids.includes(authUser.value?.id ?? ""))
+  );
+}
+
+function statusLabel(request: RequestWithDetails) {
+  if (request.status === "canceled" && request.completed_at) return "Removed after completion";
+  if (request.completed_at) return "Completed";
+  if (
+    request.status === "accepted" &&
+    new Date(request.request_start_at).getTime() <= currentTime.value &&
+    new Date(request.request_end_at).getTime() > currentTime.value
+  ) {
+    return "Currently sitting";
+  }
+  return {
+    pending: "Awaiting Raiser",
+    accepted: "Accepted",
+    declined: "Declined",
+    canceled: "Canceled",
+  }[request.status];
+}
+
+function requestPartyLabel(request: RequestWithDetails, received: boolean) {
+  return received
+    ? `Requested by ${request.sitter_name}`
+    : `Raiser: ${request.raiser_name}`;
+}
+
+onMounted(() => {
+  clockInterval = setInterval(() => {
+    currentTime.value = Date.now();
+  }, 30_000);
+  void refreshData();
+});
+
+onUnmounted(() => {
+  if (clockInterval) clearInterval(clockInterval);
+});
 </script>
 
+<template>
+  <main class="sheet-page">
+    <v-container class="sheet-container">
+      <header class="sheet-header">
+        <div>
+          <p class="eyebrow">Collar Scholars · Sitting schedule</p>
+          <h1>Service dog sitting</h1>
+          <p class="header-copy">
+            Request the part of a time block you can cover. Your requested time is held
+            while the Raiser reviews it.
+          </p>
+        </div>
+        <div class="role-badge">
+          {{ authProfile?.display_name || authProfile?.email }}
+          <span>{{ role === "master" ? "Master" : role === "raiser" ? "Raiser" : role === "sitter" ? "Sitter" : "Member" }}</span>
+        </div>
+      </header>
+
+      <v-alert v-if="errorMessage" type="error" variant="tonal" class="mb-4">
+        {{ errorMessage }}
+      </v-alert>
+      <v-alert v-if="noticeMessage" type="success" variant="tonal" class="mb-4">
+        {{ noticeMessage }}
+      </v-alert>
+      <v-alert v-if="notificationWarning" type="warning" variant="tonal" class="mb-4">
+        {{ notificationWarning }}
+      </v-alert>
+      <v-alert v-if="isRaiser && !dogs.length" type="info" variant="tonal" class="mb-4">
+        You don’t have an active dog assignment yet. Ask a Master to assign you to a dog before posting availability.
+      </v-alert>
+
+      <div class="sheet-toolbar">
+        <v-tabs v-model="tab" color="primary" class="sheet-tabs">
+          <v-tab value="available">Available</v-tab>
+          <v-tab value="my-requests">My requests</v-tab>
+          <v-tab v-if="canManage" value="received">
+            {{ isMaster ? "Sitting history" : "Requests for me" }}
+            <v-badge v-if="pendingReceivedCount" :content="pendingReceivedCount" color="error" inline />
+          </v-tab>
+        </v-tabs>
+        <v-btn
+          v-if="isRaiser && tab === 'available'"
+          color="primary"
+          rounded="pill"
+          prepend-icon="mdi-plus"
+          :disabled="!dogs.length"
+          @click="openCreateAvailability"
+        >
+          Post availability
+        </v-btn>
+      </div>
+
+      <v-window v-model="tab">
+        <v-window-item value="available">
+          <div v-if="loading" class="empty-state">Loading availability…</div>
+          <div v-else-if="!blocksWithAvailability.length" class="empty-state">
+            No open sitting times right now. Check back later.
+          </div>
+          <div v-else class="availability-list">
+            <article
+              v-for="entry in blocksWithAvailability"
+              :key="entry.block.id"
+              class="availability-card"
+            >
+              <header class="availability-card-header">
+                <div>
+                  <div class="dog-line">
+                    <h2>{{ entry.block.dog_name }}</h2>
+                    <span v-if="entry.block.high_priority" class="priority-pill">Priority</span>
+                    <span v-if="myDogIds.has(entry.block.dog_id)" class="owner-pill">
+                      Your assigned dog
+                    </span>
+                  </div>
+                  <p>
+                    {{ formatDate(entry.block.starts_at) }} ·
+                    {{ formatTime(entry.block.starts_at) }}–{{ formatTime(entry.block.ends_at) }}
+                  </p>
+                </div>
+                <div
+                  v-if="canManage && (isMaster || myDogIds.has(entry.block.dog_id))"
+                  class="availability-actions"
+                >
+                  <v-btn
+                    icon="mdi-pencil"
+                    variant="text"
+                    aria-label="Edit availability"
+                    :disabled="entry.activeRequests.length > 0"
+                    @click="openEditAvailability(entry.block)"
+                  />
+                  <v-btn
+                    icon="mdi-delete-outline"
+                    variant="text"
+                    color="error"
+                    aria-label="Remove availability"
+                    :disabled="entry.activeRequests.length > 0"
+                    @click="removeAvailability(entry.block)"
+                  />
+                </div>
+              </header>
+
+              <div v-if="entry.intervals.length" class="open-intervals">
+                <div v-for="interval in entry.intervals" :key="`${interval.startsAt}-${interval.endsAt}`" class="open-interval">
+                  <span>
+                    {{ formatTime(interval.startsAt) }}–{{ formatTime(interval.endsAt) }}
+                    <small>{{ ((new Date(interval.endsAt).getTime() - new Date(interval.startsAt).getTime()) / 3_600_000).toFixed(2).replace(/0+$/, "").replace(/\.$/, "") }} hours open</small>
+                  </span>
+                  <v-btn
+                    v-if="!myDogIds.has(entry.block.dog_id)"
+                    color="primary"
+                    variant="tonal"
+                    rounded="pill"
+                    size="small"
+                    @click="openRequestDialog(interval)"
+                  >
+                    Request time
+                  </v-btn>
+                </div>
+              </div>
+              <div v-if="entry.activeRequests.length" class="claimed-copy">
+                <p>
+                  {{ entry.activeRequests.length === 1 ? "A sitting request is" : "Sitting requests are" }}
+                  currently pending or accepted. Resolve {{ entry.activeRequests.length === 1 ? "it" : "them" }}
+                  before editing this availability.
+                </p>
+                <div
+                  v-for="request in entry.activeRequests"
+                  :key="request.id"
+                  class="availability-request"
+                >
+                  <span>
+                    {{ request.status === "accepted" ? "Accepted" : "Pending" }} ·
+                    {{ request.sitter_name }} ·
+                    {{ formatTime(request.request_start_at) }}–{{ formatTime(request.request_end_at) }}
+                  </span>
+                  <v-btn
+                    v-if="canManagerRemove(request)"
+                    color="error"
+                    variant="text"
+                    size="small"
+                    :loading="saving"
+                    @click="cancelRequest(request, true)"
+                  >
+                    Remove sitting
+                  </v-btn>
+                  <v-btn
+                    v-else-if="canManage"
+                    variant="text"
+                    size="small"
+                    @click="tab = 'received'"
+                  >
+                    Review request
+                  </v-btn>
+                </div>
+              </div>
+              <p v-else-if="!entry.intervals.length" class="claimed-copy">
+                No open time remains in this availability block.
+              </p>
+            </article>
+          </div>
+        </v-window-item>
+
+        <v-window-item value="my-requests">
+          <div v-if="loading" class="empty-state">Loading your requests…</div>
+          <div v-else-if="!myRequests.length" class="empty-state">
+            You haven’t requested a sitting time yet.
+          </div>
+          <div v-else class="request-list">
+            <article v-for="request in myRequests" :key="request.id" class="request-card">
+              <div class="request-copy">
+                <div class="request-title">
+                  <h2>{{ request.dog_name }}</h2>
+                  <span class="status-pill" :class="`status-${request.status}`">
+                    {{ statusLabel(request) }}
+                  </span>
+                </div>
+                <p>{{ requestPartyLabel(request, false) }}</p>
+                <p>
+                  {{ formatDate(request.request_start_at) }} ·
+                  {{ formatTime(request.request_start_at) }}–{{ formatTime(request.request_end_at) }}
+                </p>
+                <p v-if="request.completed_at && request.actual_start_at && request.actual_end_at">
+                  Actual sitting: {{ formatTime(request.actual_start_at) }}–{{ formatTime(request.actual_end_at) }}
+                </p>
+                <p v-if="canSubmitFeedback(request) && feedbackRequestIds.has(request.id)">
+                  Feedback submitted. Thank you!
+                </p>
+              </div>
+              <div class="request-actions">
+                <v-btn
+                  v-if="canSubmitFeedback(request) && !feedbackRequestIds.has(request.id)"
+                  color="primary"
+                  variant="tonal"
+                  rounded="pill"
+                  :loading="saving"
+                  @click="openFeedbackDialog(request)"
+                >
+                  Submit sitter feedback
+                </v-btn>
+                <v-btn
+                  v-else-if="feedbackRequestIds.has(request.id) && failedFeedbackEmailIds.has(request.id)"
+                  variant="text"
+                  :loading="saving"
+                  @click="retryFeedbackEmail(request.id)"
+                >
+                  Retry feedback email
+                </v-btn>
+                <v-btn
+                  v-if="canCancel(request)"
+                  color="error"
+                  variant="text"
+                  :loading="saving"
+                  @click="cancelRequest(request)"
+                >
+                  Cancel sitting
+                </v-btn>
+              </div>
+            </article>
+          </div>
+        </v-window-item>
+
+        <v-window-item v-if="canManage" value="received">
+          <div v-if="loading" class="empty-state">Loading requests…</div>
+          <div v-else-if="!receivedRequests.length" class="empty-state">
+            {{ isMaster ? "No sitting requests have been recorded." : "No sitting requests have been made for your availability." }}
+          </div>
+          <div v-else class="request-list">
+            <article v-for="request in receivedRequests" :key="request.id" class="request-card">
+              <div class="request-copy">
+                <div class="request-title">
+                  <h2>{{ request.dog_name }}</h2>
+                  <span class="status-pill" :class="`status-${request.status}`">
+                    {{ statusLabel(request) }}
+                  </span>
+                </div>
+                <p>{{ requestPartyLabel(request, true) }}</p>
+                <p v-if="isMaster">Sitter: {{ request.sitter_name }} · Raisers: {{ request.raiser_names }}</p>
+                <p>
+                  {{ formatDate(request.request_start_at) }} ·
+                  {{ formatTime(request.request_start_at) }}–{{ formatTime(request.request_end_at) }}
+                </p>
+                <p v-if="isMaster && request.decided_at">
+                  {{ request.status === "declined" ? "Declined" : "Decision recorded" }} by
+                  {{ request.decided_by_name || "a Raiser" }} · {{ formatDateTime(request.decided_at) }}
+                </p>
+                <p v-if="request.status === 'canceled' && request.canceled_at">
+                  {{ request.completed_at ? "Removed" : "Canceled" }} by
+                  {{ request.canceled_by_name || "a member" }} · {{ formatDateTime(request.canceled_at) }}
+                </p>
+                <p v-if="isMaster && request.completed_at">
+                  Confirmed by {{ request.completed_by_name || "a Raiser" }} · {{ formatDateTime(request.completed_at) }}
+                </p>
+                <p v-if="request.completed_at && request.actual_start_at && request.actual_end_at">
+                  Actual sitting: {{ formatTime(request.actual_start_at) }}–{{ formatTime(request.actual_end_at) }}
+                </p>
+              </div>
+              <div class="request-actions">
+                <template v-if="request.status === 'pending'">
+                  <v-btn
+                    color="primary"
+                    variant="flat"
+                    rounded="pill"
+                    :loading="saving"
+                    @click="handleDecision(request, 'accepted')"
+                  >
+                    Accept
+                  </v-btn>
+                  <v-btn
+                    variant="text"
+                    rounded="pill"
+                    :loading="saving"
+                    @click="handleDecision(request, 'declined')"
+                  >
+                    Decline
+                  </v-btn>
+                </template>
+                <v-btn
+                  v-else-if="
+                    request.status === 'accepted' &&
+                    !request.completed_at &&
+                    (isMaster || request.raiser_user_ids.includes(authUser?.id ?? '')) &&
+                    new Date(request.request_start_at).getTime() <= currentTime
+                  "
+                  color="primary"
+                  variant="tonal"
+                  rounded="pill"
+                  :loading="saving"
+                  @click="openCompletionDialog(request)"
+                >
+                  {{ isMaster ? "Record sitting completion" : "Confirm completed" }}
+                </v-btn>
+                <v-btn
+                  v-else-if="canCancel(request) && !canManagerRemove(request)"
+                  color="error"
+                  variant="text"
+                  :loading="saving"
+                  @click="cancelRequest(request)"
+                >
+                  Cancel sitting
+                </v-btn>
+                <v-btn
+                  v-if="canManagerRemove(request)"
+                  color="error"
+                  variant="text"
+                  :loading="saving"
+                  @click="cancelRequest(request, true)"
+                >
+                  Remove sitting
+                </v-btn>
+              </div>
+            </article>
+          </div>
+        </v-window-item>
+      </v-window>
+    </v-container>
+
+    <v-dialog v-model="availabilityDialog" max-width="620">
+      <v-card class="dialog-card">
+        <v-card-title>{{ editingBlockId ? "Edit availability" : "Post availability" }}</v-card-title>
+        <v-card-text>
+          <p class="dialog-description">
+            All times are Central Time. Use 15-minute increments. A block must be at least 30
+            minutes and in the future.
+          </p>
+          <v-select
+            v-model="availabilityForm.dogId"
+            :items="dogs.map((dog) => ({ title: dog.name, value: dog.id }))"
+            label="Dog"
+            :disabled="Boolean(editingBlockId)"
+            required
+            variant="outlined"
+          />
+          <div class="time-fields">
+            <QuarterHourDateTimeField v-model="availabilityForm.startsAt" label="Start" />
+            <QuarterHourDateTimeField v-model="availabilityForm.endsAt" label="End" />
+          </div>
+          <v-checkbox
+            v-model="availabilityForm.highPriority"
+            label="Mark as a priority sitting need"
+            color="primary"
+            hide-details
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="availabilityDialog = false">Cancel</v-btn>
+          <v-btn color="primary" rounded="pill" :loading="saving" @click="saveAvailability">
+            Save availability
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="completionDialog" max-width="620">
+      <v-card class="dialog-card">
+        <v-card-title>Confirm completed sitting</v-card-title>
+        <v-card-text>
+          <p v-if="selectedCompletionRequest" class="dialog-description">
+            {{ selectedCompletionRequest.dog_name }} ·
+            {{ formatDate(selectedCompletionRequest.request_start_at) }}.
+            Enter the actual start and end times within the approved interval. Only confirm after the sitting has ended.
+          </p>
+          <div class="time-fields">
+            <QuarterHourDateTimeField v-model="completionForm.startsAt" label="Actual start" />
+            <QuarterHourDateTimeField v-model="completionForm.endsAt" label="Actual end" />
+          </div>
+          <p class="validation-hint">
+            Actual times are recorded in 15-minute increments and must have already ended. A shorter sitting is okay.
+          </p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="completionDialog = false">Cancel</v-btn>
+          <v-btn color="primary" rounded="pill" :loading="saving" @click="completeRequest">
+            Save completion
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="feedbackDialog" max-width="760" scrollable>
+      <v-card class="dialog-card">
+        <v-card-title>Sitter feedback</v-card-title>
+        <v-card-text>
+          <p v-if="selectedFeedbackRequest" class="dialog-description">
+            {{ selectedFeedbackRequest.dog_name }} · sitting started
+            {{ formatDate(selectedFeedbackRequest.request_start_at) }}.
+            This feedback is shared with the dog’s assigned Raisers and emailed to the primary Master.
+          </p>
+          <v-text-field
+            v-model="feedbackForm.sitterName"
+            label="What is your name?"
+            maxlength="120"
+            required
+            variant="outlined"
+          />
+          <v-text-field
+            :model-value="selectedFeedbackRequest ? formatDate(selectedFeedbackRequest.request_start_at) : ''"
+            label="What date did you start sitting the puppy?"
+            readonly
+            variant="outlined"
+          />
+          <v-text-field
+            v-model.number="feedbackForm.volunteerHours"
+            label="How long did you puppy sit? (for volunteer hours)"
+            type="number"
+            min="0.25"
+            max="168"
+            step="0.25"
+            required
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="feedbackForm.adjustmentNotes"
+            label="How did the puppy adjust in the first few hours? As the days passed?"
+            required
+            rows="3"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="feedbackForm.childrenPetsNotes"
+            label="How did the puppy interact with children and other pets?"
+            required
+            rows="3"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="feedbackForm.groomingNotes"
+            label="How was the puppy during grooming sessions?"
+            required
+            rows="3"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="feedbackForm.greetingNotes"
+            label="How was the puppy's greeting behavior with people and other dogs?"
+            required
+            rows="3"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="feedbackForm.publicConfidenceNotes"
+            label="Was the puppy confident in public? If not, explain."
+            required
+            rows="3"
+            variant="outlined"
+          />
+          <v-select
+            :model-value="feedbackForm.doorwayBehavior"
+            label="Did the puppy wait at doorways?"
+            :items="[
+              'Yes',
+              'No',
+              'Yes, they bolted through',
+              'No, they did not bolt through',
+            ]"
+            multiple
+            chips
+            required
+            variant="outlined"
+            @update:model-value="setDoorwayBehavior"
+          />
+          <p class="validation-hint">Choose up to two answers.</p>
+          <v-textarea
+            v-model="feedbackForm.furnitureNotes"
+            label="Did the puppy jump on beds or furniture without being asked? If so, what was the situation?"
+            required
+            rows="3"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="feedbackForm.bathroomNotes"
+            label="How many times did the puppy go to the bathroom? Were there any accidents? (estimate is fine)"
+            required
+            rows="3"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="feedbackForm.biggestIssue"
+            label="What was the biggest issue you had?"
+            required
+            rows="3"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="feedbackForm.overallBehavior"
+            label="How would you describe the puppy's overall behavior at your home? In public?"
+            required
+            rows="3"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="feedbackForm.additionalComments"
+            label="Any other comments for the Puppy Raiser?"
+            required
+            rows="3"
+            variant="outlined"
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="feedbackDialog = false">Cancel</v-btn>
+          <v-btn color="primary" rounded="pill" :loading="saving" @click="submitFeedback">
+            Submit feedback
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="requestDialog" max-width="620">
+      <v-card class="dialog-card">
+        <v-card-title>Request sitting time</v-card-title>
+        <v-card-text>
+          <p v-if="selectedInterval" class="dialog-description">
+            {{ selectedInterval.block.dog_name }} ·
+            {{ formatDate(selectedInterval.startsAt) }} ·
+            Available {{ formatTime(selectedInterval.startsAt) }}–{{ formatTime(selectedInterval.endsAt) }}.
+            All times are Central Time. The Raiser must approve your request.
+          </p>
+          <p class="validation-hint">
+            The fields start filled with the full available slot. Adjust them if you need a shorter time.
+          </p>
+          <div class="time-fields">
+            <QuarterHourDateTimeField v-model="requestForm.startsAt" label="I can start" />
+            <QuarterHourDateTimeField v-model="requestForm.endsAt" label="I can stay until" />
+          </div>
+          <p class="validation-hint">
+            Choose at least 30 minutes within the available time, in 15-minute increments.
+          </p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="requestDialog = false">Cancel</v-btn>
+          <v-btn color="primary" rounded="pill" :loading="saving" @click="submitRequest">
+            Send request
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </main>
+</template>
+
 <style scoped>
-:root {
-  --primary-indigo: #4F46E5; 
-  --primary-teal: #0D9488; 
-  
-  --bg-color: #F8FAFC;
-  --text-main: #1E293B;
-  --text-muted: #64748B;
-  --border: #E2E8F0;
+.sheet-page {
+  min-height: 82vh;
+  padding: 46px 0 80px;
+  background:
+    radial-gradient(ellipse at 92% 0%, rgba(244, 201, 93, 0.13), transparent 30rem),
+    var(--color-background);
 }
 
-.scheduler-container {
-  width: 100%; max-width: 1200px; margin: 0 auto;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  color: var(--text-main); background: var(--bg-color); min-height: 100vh;
+.sheet-container {
+  max-width: 1080px !important;
 }
 
-/* Header */
-.header {
-  background: #FFFFFF; padding: 24px; display: flex; flex-direction: column; gap: 16px;
-}
-@media (min-width: 768px) {
-  .header { flex-direction: row; justify-content: space-between; align-items: center; }
-}
-.brand { display: flex; align-items: center; gap: 12px; }
-.logo-icon { font-size: 2em; }
-.brand h2 { margin: 0; font-size: 1.5em; font-weight: 800; color: #4F46E5; letter-spacing: -0.5px;}
-
-.role-toggle { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 0.95em; color: var(--text-muted); }
-.role-toggle .active { color: var(--text-main); }
-
-.toggle-switch { position: relative; display: inline-block; width: 52px; height: 28px; }
-.toggle-switch input { opacity: 0; width: 0; height: 0; }
-.slider {
-  position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
-  background-color: var(--border); transition: .3s; border-radius: 34px;
-}
-.slider:before {
-  position: absolute; content: ""; height: 20px; width: 20px; left: 4px; bottom: 4px;
-  background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2);
-}
-input:checked + .slider { background-color: #4F46E5; }
-input:not(:checked) + .slider { background-color: #0D9488; }
-input:checked + .slider:before { transform: translateX(24px); }
-
-/* Action Areas */
-.action-area { padding: 32px 24px; display: flex; flex-direction: column; gap: 16px; color: var(--text-main); }
-.raiser-header { background: linear-gradient(135deg, #4F46E5, #3B82F6); color: white; }
-.sitter-header { background: linear-gradient(135deg, #0D9488, #14B8A6); color: white; }
-@media (min-width: 768px) { .action-area { flex-direction: row; justify-content: space-between; align-items: center; } }
-.action-text h3 { margin: 0 0 8px 0; font-size: 1.5em;}
-.action-text p { margin: 0; opacity: 0.9; }
-
-.hours-chip {
-  background: rgba(255,255,255,0.2); padding: 8px 16px; border-radius: 20px;
-  font-size: 0.9em; font-weight: 700; backdrop-filter: blur(4px); display: inline-block;
+.sheet-header,
+.sheet-toolbar,
+.availability-card-header,
+.dog-line,
+.request-title,
+.request-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
-.btn-action {
-  background: white; color: #4F46E5; padding: 12px 24px; border-radius: 8px;
-  font-weight: 700; border: none; cursor: pointer; transition: 0.2s; box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-}
-.btn-action:hover { transform: translateY(-2px); box-shadow: 0 6px 12px rgba(0,0,0,0.15); }
-
-/* List */
-.shifts-wrapper { padding: 24px; }
-.empty-state { text-align: center; color: var(--text-muted); padding: 60px 0; }
-.date-header { display: flex; align-items: center; margin: 32px 0 24px 0; }
-.date-text { font-weight: 700; color: #4F46E5; font-size: 1.2em; padding-right: 16px; }
-.date-line { flex-grow: 1; height: 1px; background: var(--border); }
-
-.day-shifts-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
-@media (min-width: 768px) { .day-shifts-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); } }
-
-/* Cards */
-.shift-card {
-  background: #FFFFFF; border-radius: 16px; padding: 20px; display: flex; flex-direction: column;
-  gap: 16px; border: 1px solid transparent; box-shadow: 0 2px 4px rgba(0,0,0,0.04); transition: all 0.2s ease;
+.sheet-header {
+  margin-bottom: 30px;
 }
 
-.shift-card.clickable { cursor: pointer; border-color: #CCFBF1; }
-.shift-card.clickable:hover {
-  transform: translateY(-3px); box-shadow: 0 12px 20px -8px rgba(13, 148, 136, 0.25); border-color: #0D9488;
+.eyebrow {
+  margin-bottom: 8px;
+  color: var(--color-accent);
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
-/* Updated High Priority styling (Orange) */
-.shift-card.urgent { border-color: #F97316; background: #FFF7ED; }
-.shift-card.urgent:hover { box-shadow: 0 12px 20px -8px rgba(249, 115, 22, 0.25); border-color: #EA580C; }
-
-.shift-card.filled { opacity: 0.7; background: #F1F5F9; border-color: var(--border); }
-.shift-card.my-shift { border-color: #0D9488; opacity: 1; background: #F0FDFA; }
-
-.shift-main { display: flex; align-items: center; gap: 16px; }
-.avatar {
-  width: 56px; height: 56px; background: #E0E7FF; color: #4F46E5; border-radius: 12px;
-  display: flex; align-items: center; justify-content: center; font-size: 1.5em; font-weight: 800;
-}
-.shift-info { display: flex; flex-direction: column; gap: 4px; }
-.dog-name { font-weight: 800; font-size: 1.2em; color: var(--text-main); }
-.time { color: var(--text-muted); font-size: 0.95em; font-weight: 500;}
-
-.shift-meta {
-  display: flex; justify-content: space-between; align-items: center; padding-top: 16px; border-top: 1px solid var(--border);
-}
-.service-hours { font-size: 0.9em; font-weight: 700; color: #0D9488; background: #CCFBF1; padding: 4px 8px; border-radius: 6px; }
-
-/* Badges */
-.badge { padding: 6px 12px; border-radius: 6px; font-size: 0.75em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-.badge.needed { background: #0D9488; color: white; }
-.badge.filled { background: var(--border); color: var(--text-muted); }
-.badge.mine { background: #0D9488; color: white; }
-.badge.recurring { background: #E2E8F0; color: var(--text-muted); display: inline-block; margin-top: 4px;}
-
-/* Updated Urgent Badge (Orange) */
-.badge.urgent-badge { background: #F97316; color: white; display: inline-block; margin-top: 4px; }
-
-/* Modals */
-.modal-overlay {
-  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px;
-}
-.modal {
-  background: #FFFFFF; width: 100%; max-width: 500px; padding: 32px; border-radius: 16px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25);
-}
-.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.modal-header h3 { margin: 0; font-size: 1.5em; color: var(--text-main); }
-.close-btn { background: none; border: none; font-size: 1.5em; color: var(--text-muted); cursor: pointer; }
-.modal-sub { color: var(--text-muted); font-size: 0.95em; margin-bottom: 24px; line-height: 1.5;}
-
-.form-group { margin-bottom: 20px; }
-.form-row { display: flex; gap: 16px; }
-.form-row .form-group { flex: 1; }
-
-.modern-input label { display: block; font-size: 0.9em; font-weight: 700; color: var(--text-muted); margin-bottom: 8px; }
-.modern-input input {
-  width: 100%; box-sizing: border-box; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; font-size: 1em; color: var(--text-main); background: #FFFFFF;
-}
-.modern-input input:focus { outline: none; border-color: #4F46E5; box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15); }
-
-/* Custom Checkboxes */
-.custom-checkbox label { display: flex; align-items: center; gap: 12px; cursor: pointer; font-weight: 600;}
-.custom-checkbox input { display: none; }
-.checkmark { width: 24px; height: 24px; border: 2px solid var(--border); border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; }
-
-/* Normal Checkbox */
-.custom-checkbox input:checked + .indigo-check { background: #4F46E5; border-color: #4F46E5; }
-.custom-checkbox input:checked + .indigo-check::after { content: "✓"; color: white; font-weight: bold; }
-
-/* Updated Urgent Checkbox (Orange) */
-.urgent-checkbox .urgent-text { color: #EA580C; }
-.custom-checkbox input:checked + .orange-check { background: #F97316; border-color: #F97316; }
-.custom-checkbox input:checked + .orange-check::after { content: "✓"; color: white; font-weight: bold; }
-
-.reward-box {
-  background: #F0FDFA; border: 1px dashed #0D9488; border-radius: 8px; padding: 16px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; color: #0D9488;
+h1,
+h2 {
+  color: var(--color-heading);
+  font-weight: 800;
+  letter-spacing: -0.04em;
 }
 
-/* Buttons */
-.full-width { width: 100%; padding: 14px; border-radius: 8px; font-weight: 700; border: none; cursor: pointer; font-size: 1em; color: white;}
-.btn-sitter { background: #0D9488; }
-.btn-raiser { background: #4F46E5; }
-.btn-danger { background: #EF4444; }
-.btn-secondary { background: #E2E8F0; color: #1E293B; }
+h1 {
+  font-size: clamp(2.2rem, 5vw, 3rem);
+}
+
+.header-copy {
+  max-width: 650px;
+  margin-top: 10px;
+  color: var(--color-muted);
+  line-height: 1.65;
+}
+
+.role-badge {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 3px;
+  padding: 11px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--color-heading);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.role-badge span {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.sheet-toolbar {
+  flex-wrap: wrap;
+  margin: 0 0 22px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sheet-tabs {
+  flex: 1 1 auto;
+}
+
+.availability-list,
+.request-list {
+  display: grid;
+  gap: 16px;
+}
+
+.availability-card,
+.request-card {
+  padding: 22px 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(20, 43, 69, 0.045);
+}
+
+.availability-card-header {
+  align-items: flex-start;
+}
+
+.dog-line {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.dog-line h2,
+.request-title h2 {
+  font-size: 1.25rem;
+}
+
+.availability-card-header p,
+.request-copy p {
+  margin-top: 6px;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
+.priority-pill,
+.owner-pill,
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.priority-pill {
+  color: #885413;
+  background: #fff3d3;
+}
+
+.owner-pill {
+  color: var(--color-accent);
+  background: #eaf2fa;
+}
+
+.availability-actions {
+  display: flex;
+  margin: -8px -8px 0 0;
+}
+
+.open-intervals {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.open-interval {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid #e6edf4;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: var(--color-heading);
+  font-weight: 700;
+}
+
+.open-interval small {
+  display: block;
+  margin-top: 3px;
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.claimed-copy,
+.validation-hint {
+  margin-top: 16px;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.availability-request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.availability-request > span {
+  color: var(--color-heading);
+  font-weight: 650;
+}
+
+@media (max-width: 600px) {
+  .availability-request {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+.request-card {
+  align-items: center;
+}
+
+.request-copy {
+  min-width: 0;
+}
+
+.request-title {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.status-pending {
+  color: #805a11;
+  background: #fff3d3;
+}
+
+.status-accepted {
+  color: #176345;
+  background: #e3f4eb;
+}
+
+.status-declined,
+.status-canceled {
+  color: #6a7583;
+  background: #edf1f5;
+}
+
+.request-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.empty-state {
+  padding: 56px 18px;
+  border: 1px dashed var(--color-border-hover);
+  border-radius: 18px;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.dialog-card {
+  border-radius: 20px;
+}
+
+.dialog-card .v-card-title {
+  padding: 24px 24px 12px;
+  color: var(--color-heading);
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.dialog-card .v-card-text {
+  padding: 12px 24px;
+}
+
+.dialog-description {
+  margin-bottom: 18px;
+  color: var(--color-muted);
+  line-height: 1.6;
+}
+
+.time-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.dialog-card .v-card-actions {
+  padding: 12px 24px 22px;
+}
+
+@media (max-width: 650px) {
+  .sheet-page {
+    padding-top: 34px;
+  }
+
+  .sheet-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .sheet-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .sheet-tabs {
+    width: 100%;
+  }
+
+  .request-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .request-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 520px) {
+  .availability-card,
+  .request-card {
+    padding: 18px;
+  }
+
+  .availability-card-header {
+    gap: 8px;
+  }
+
+  .open-interval {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .time-fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
 </style>

@@ -1,0 +1,914 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { authUser, refreshProfile } from "@/lib/auth";
+import { requireSupabase } from "@/lib/supabase";
+import type { AppRole, Profile, RaiserCard } from "@/types/app";
+import {
+  deleteRaiserPhoto,
+  listAllRaiserCards,
+  saveRaiserCard,
+  uploadRaiserPhoto,
+  type RaiserCardInput,
+} from "@/services/raiserCards";
+import { listManagedDogs, saveManagedDog } from "@/services/dogs";
+import UsPhoneField from "@/components/common/UsPhoneField.vue";
+import { isValidUsPhone } from "@/lib/usPhone";
+
+type OfficerTab = "cards" | "members" | "dogs";
+const route = useRoute();
+const tab = ref<OfficerTab>(
+  route.query.tab === "dogs" ? "dogs" : route.query.tab === "members" ? "members" : "cards",
+);
+const router = useRouter();
+const cards = ref<RaiserCard[]>([]);
+const profiles = ref<Profile[]>([]);
+const managedDogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([]);
+const dogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([]);
+const roleChanges = reactive<Record<string, AppRole>>({});
+const phoneChanges = reactive<Record<string, string>>({});
+const loading = ref(false);
+const saving = ref(false);
+const errorMessage = ref("");
+const successMessage = ref("");
+const photoFile = ref<File | null>(null);
+const previewUrl = ref("");
+const editingCardId = ref<string | null>(null);
+const dogForm = reactive({
+  id: null as string | null,
+  name: "",
+  active: true,
+  raiser_user_ids: [] as string[],
+});
+
+function emptyCard(): RaiserCardInput {
+  return {
+    raiser_user_id: null,
+    raisers_name: "",
+    dog_name: "",
+    date_label: "",
+    bio: "",
+    instagram_url: null,
+    facebook_url: null,
+    category: "current",
+    sort_order: 10,
+    photo_path: null,
+    published: true,
+  };
+}
+
+const cardForm = reactive<RaiserCardInput>(emptyCard());
+
+async function loadCards() {
+  cards.value = await listAllRaiserCards();
+}
+
+async function loadProfiles() {
+  const { data, error } = await requireSupabase()
+    .from("profiles")
+    .select("user_id,email,display_name,phone,role")
+    .order("created_at");
+  if (error) throw error;
+
+  profiles.value = data as Profile[];
+  for (const profile of profiles.value) {
+    roleChanges[profile.user_id] = profile.role;
+    phoneChanges[profile.user_id] = profile.phone;
+  }
+}
+
+async function loadDogs() {
+  const nextDogs = await listManagedDogs();
+  dogs.value = nextDogs;
+  managedDogs.value = nextDogs;
+}
+
+async function loadDashboard() {
+  loading.value = true;
+  errorMessage.value = "";
+  try {
+    await Promise.all([loadCards(), loadProfiles(), loadDogs()]);
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not load the officer dashboard.";
+  } finally {
+    loading.value = false;
+  }
+}
+
+function resetDogForm() {
+  Object.assign(dogForm, { id: null, name: "", active: true, raiser_user_ids: [] });
+}
+
+function editDog(dog: (typeof dogs.value)[number]) {
+  Object.assign(dogForm, {
+    id: dog.id,
+    name: dog.name,
+    active: dog.active,
+    raiser_user_ids: [...dog.raiser_user_ids],
+  });
+  tab.value = "dogs";
+}
+
+async function saveDog() {
+  errorMessage.value = "";
+  successMessage.value = "";
+  if (!dogForm.name.trim()) {
+    errorMessage.value = "Enter the dog's name.";
+    return;
+  }
+  if (dogForm.active && dogForm.raiser_user_ids.length === 0) {
+    errorMessage.value = "Assign at least one Raiser before activating this dog.";
+    return;
+  }
+
+  saving.value = true;
+  try {
+    await saveManagedDog({
+      id: dogForm.id,
+      name: dogForm.name,
+      active: dogForm.active,
+      raiserUserIds: dogForm.raiser_user_ids,
+    });
+    successMessage.value = `${dogForm.name.trim()} saved with ${dogForm.raiser_user_ids.length} assigned Raiser(s).`;
+    resetDogForm();
+    await loadDogs();
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Could not save this dog.";
+  } finally {
+    saving.value = false;
+  }
+}
+
+function resetForm() {
+  Object.assign(cardForm, emptyCard());
+  editingCardId.value = null;
+  photoFile.value = null;
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
+  previewUrl.value = "";
+}
+
+function editCard(card: RaiserCard) {
+  Object.assign(cardForm, {
+    raiser_user_id: card.raiser_user_id,
+    raisers_name: card.raisers_name,
+    dog_name: card.dog_name,
+    date_label: card.date_label,
+    bio: card.bio,
+    instagram_url: card.instagram_url,
+    facebook_url: card.facebook_url,
+    category: card.category,
+    sort_order: card.sort_order,
+    photo_path: card.photo_path,
+    published: card.published,
+  });
+  editingCardId.value = card.id;
+  photoFile.value = null;
+  previewUrl.value = "";
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function handlePhotoChange(selection: File | File[] | null) {
+  const file = Array.isArray(selection) ? selection[0] ?? null : selection;
+  photoFile.value = file;
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
+  previewUrl.value = file ? URL.createObjectURL(file) : "";
+}
+
+function normalizeOptionalUrl(value: string) {
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+function syncCardRaiserName(userId: string | null) {
+  if (cardForm.raisers_name.trim()) return;
+  const profile = profiles.value.find((entry) => entry.user_id === userId);
+  if (profile) cardForm.raisers_name = profile.display_name || profile.email;
+}
+
+async function saveCard() {
+  errorMessage.value = "";
+  successMessage.value = "";
+  if (!cardForm.raiser_user_id) {
+    errorMessage.value = "Select a Raiser account for this card.";
+    return;
+  }
+  if (!managedDogs.value.some((dog) => dog.name === cardForm.dog_name)) {
+    errorMessage.value = "Select a dog from the managed dog list.";
+    return;
+  }
+  if (cardForm.bio.length > 600) {
+    errorMessage.value = "Keep the biography to 600 characters or fewer.";
+    return;
+  }
+  saving.value = true;
+  let uploadedPhotoPath: string | null = null;
+  let cardSaved = false;
+  const oldPhotoPath = cardForm.photo_path;
+
+  try {
+    const photoPath = photoFile.value ? await uploadRaiserPhoto(photoFile.value) : cardForm.photo_path;
+    uploadedPhotoPath = photoFile.value ? photoPath : null;
+    const savedCard = await saveRaiserCard(
+      {
+        ...cardForm,
+        raiser_user_id: cardForm.raiser_user_id || null,
+        instagram_url: normalizeOptionalUrl(cardForm.instagram_url ?? ""),
+        facebook_url: normalizeOptionalUrl(cardForm.facebook_url ?? ""),
+        photo_path: photoPath,
+      },
+      editingCardId.value ?? undefined,
+    );
+    cardSaved = true;
+
+    if (uploadedPhotoPath && oldPhotoPath && oldPhotoPath !== uploadedPhotoPath) {
+      try {
+        await deleteRaiserPhoto(oldPhotoPath);
+      } catch {
+        successMessage.value = "Card saved, but the previous photo could not be removed from storage.";
+      }
+    }
+
+    await loadCards();
+    if (!successMessage.value) successMessage.value = `${savedCard.dog_name}'s card was saved.`;
+    resetForm();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not save this raiser card.";
+    if (uploadedPhotoPath && !cardSaved) {
+      try {
+        await deleteRaiserPhoto(uploadedPhotoPath);
+      } catch {
+        errorMessage.value = `${message} The uploaded photo could not be cleaned up from storage.`;
+        saving.value = false;
+        return;
+      }
+    }
+    errorMessage.value = cardSaved ? `Card saved, but ${message}` : message;
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function deleteCard(card: RaiserCard) {
+  if (!window.confirm(`Delete the public card for ${card.dog_name}?`)) return;
+  errorMessage.value = "";
+  successMessage.value = "";
+  let cardDeleted = false;
+  try {
+    const { error } = await requireSupabase().from("raiser_cards").delete().eq("id", card.id);
+    if (error) throw error;
+    cardDeleted = true;
+    if (editingCardId.value === card.id) resetForm();
+    if (card.photo_path) {
+      try {
+        await deleteRaiserPhoto(card.photo_path);
+      } catch {
+        successMessage.value = `${card.dog_name}'s card was deleted, but its photo could not be removed from storage.`;
+      }
+    }
+    await loadCards();
+    if (!successMessage.value) successMessage.value = `${card.dog_name}'s card was deleted.`;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not delete this card.";
+    errorMessage.value = cardDeleted ? `Card deleted, but ${message}` : message;
+  }
+}
+
+async function saveRole(profile: Profile) {
+  errorMessage.value = "";
+  successMessage.value = "";
+  try {
+    const { error } = await requireSupabase().rpc("set_profile_role", {
+      p_user_id: profile.user_id,
+      p_role: roleChanges[profile.user_id],
+    });
+    if (error) throw error;
+    profile.role = roleChanges[profile.user_id] ?? profile.role;
+    if (profile.user_id === authUser.value?.id) {
+      await refreshProfile();
+      if (profile.role !== "master") await router.replace("/access-denied");
+    }
+    successMessage.value = `Updated access for ${profile.display_name || profile.email}.`;
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Could not update this account's role.";
+  }
+}
+
+async function saveMemberPhone(profile: Profile) {
+  errorMessage.value = "";
+  successMessage.value = "";
+  if (!isValidUsPhone(phoneChanges[profile.user_id] ?? "")) {
+    errorMessage.value = "Enter a 10-digit U.S. phone number in the displayed format.";
+    return;
+  }
+  saving.value = true;
+  try {
+    const { error } = await requireSupabase().rpc("set_member_phone", {
+      p_user_id: profile.user_id,
+      p_phone: phoneChanges[profile.user_id]?.trim() ?? "",
+    });
+    if (error) throw error;
+    successMessage.value = `Updated phone number for ${profile.display_name || profile.email}.`;
+    await loadProfiles();
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not update this member’s phone number.";
+  } finally {
+    saving.value = false;
+  }
+}
+
+function updateMemberPhone(userId: string, value: string) {
+  phoneChanges[userId] = value;
+}
+
+onMounted(() => {
+  void loadDashboard();
+});
+</script>
+
+<template>
+  <main class="officer-page">
+    <v-container class="officer-container">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">Master account</p>
+          <h1>Officer tools</h1>
+          <p>Manage account access and the public raiser directory.</p>
+        </div>
+        <v-btn to="/sitter-signup" variant="outlined" rounded="pill">Open sitter sheet</v-btn>
+      </header>
+
+      <v-alert v-if="errorMessage" type="error" variant="tonal" class="mb-5">
+        {{ errorMessage }}
+      </v-alert>
+      <v-alert v-if="successMessage" type="success" variant="tonal" class="mb-5">
+        {{ successMessage }}
+      </v-alert>
+
+      <v-tabs v-model="tab" color="primary" class="officer-tabs">
+        <v-tab value="cards">Raiser cards</v-tab>
+        <v-tab value="members">Members & roles</v-tab>
+        <v-tab value="dogs">Dogs & Raisers</v-tab>
+      </v-tabs>
+
+      <v-window v-model="tab">
+        <v-window-item value="cards">
+          <section class="cards-layout">
+            <v-card class="editor-card" elevation="0">
+              <div class="section-heading">
+                <div>
+                  <h2>{{ editingCardId ? "Edit raiser card" : "Create a raiser card" }}</h2>
+                  <p>Published cards appear on the public Raisers page.</p>
+                </div>
+                <v-btn v-if="editingCardId" variant="text" @click="resetForm">Cancel edit</v-btn>
+              </div>
+
+              <form class="card-form" @submit.prevent="saveCard">
+                <div class="form-grid">
+                  <v-text-field
+                    v-model="cardForm.raisers_name"
+                    label="Public display name(s)"
+                    maxlength="120"
+                    required
+                    variant="outlined"
+                  />
+                  <v-select
+                    v-model="cardForm.dog_name"
+                    label="Dog name"
+                    :items="managedDogs.map((dog) => ({ title: dog.name, value: dog.name }))"
+                    hint="Choose a dog from Dogs & Raisers. Add it there first if it is missing."
+                    persistent-hint
+                    required
+                    variant="outlined"
+                  />
+                  <v-text-field
+                    v-model="cardForm.date_label"
+                    label="Status or date"
+                    maxlength="120"
+                    variant="outlined"
+                  />
+                  <v-select
+                    v-model="cardForm.category"
+                    label="Card section"
+                    :items="[
+                      { title: 'Current raisers', value: 'current' },
+                      { title: 'Alumni', value: 'alumni' },
+                    ]"
+                    variant="outlined"
+                  />
+                  <v-select
+                    v-model="cardForm.raiser_user_id"
+                    label="Raiser account (required)"
+                    :items="profiles.filter((profile) => profile.role === 'raiser').map((profile) => ({
+                      title: profile.display_name || profile.email,
+                      value: profile.user_id,
+                    }))"
+                    hint="Only accounts currently assigned the Raiser role are listed."
+                    persistent-hint
+                    required
+                    variant="outlined"
+                    @update:model-value="syncCardRaiserName"
+                  />
+                  <v-text-field
+                    v-model.number="cardForm.sort_order"
+                    label="Sort order"
+                    type="number"
+                    min="0"
+                    hint="Lower numbers appear first within the selected card section. Use increments of 10."
+                    persistent-hint
+                    variant="outlined"
+                  />
+                  <v-file-input
+                    label="Photo (JPEG, PNG, WebP; up to 10 MB)"
+                    accept="image/jpeg,image/png,image/webp"
+                    prepend-icon=""
+                    prepend-inner-icon="mdi-image-plus"
+                    variant="outlined"
+                    @update:model-value="handlePhotoChange"
+                  />
+                  <v-text-field
+                    v-model="cardForm.instagram_url"
+                    label="Instagram URL"
+                    type="url"
+                    variant="outlined"
+                  />
+                  <v-text-field
+                    v-model="cardForm.facebook_url"
+                    label="Facebook URL"
+                    type="url"
+                    variant="outlined"
+                  />
+                </div>
+                <v-textarea
+                  v-model="cardForm.bio"
+                  label="Biography"
+                  maxlength="600"
+                  rows="4"
+                  counter="600"
+                  hint="Keep bios concise so cards stay readable."
+                  variant="outlined"
+                />
+                <v-img
+                  v-if="previewUrl || (editingCardId && cardForm.photo_path)"
+                  :src="previewUrl || cards.find((card) => card.id === editingCardId)?.imageSrc"
+                  alt="Raiser card photo preview"
+                  max-height="240"
+                  class="photo-preview"
+                  cover
+                />
+                <div class="form-footer">
+                  <v-checkbox
+                    v-model="cardForm.published"
+                    label="Show this card publicly"
+                    hide-details
+                    color="primary"
+                  />
+                  <v-btn type="submit" color="primary" rounded="pill" :loading="saving">
+                    {{ editingCardId ? "Save changes" : "Create card" }}
+                  </v-btn>
+                </div>
+              </form>
+            </v-card>
+
+            <section class="card-list-section">
+              <div class="section-heading">
+                <div>
+                  <h2>Public directory</h2>
+                  <p>{{ cards.length }} raiser cards</p>
+                </div>
+                <v-btn variant="text" :loading="loading" @click="loadDashboard">Refresh</v-btn>
+              </div>
+
+              <div v-if="loading && !cards.length" class="empty-state">Loading cards…</div>
+              <div v-else-if="!cards.length" class="empty-state">No raiser cards yet.</div>
+              <v-card
+                v-for="card in cards"
+                :key="card.id"
+                class="directory-card"
+                elevation="0"
+              >
+                <v-img :src="card.imageSrc" :alt="card.dog_name" width="72" height="72" cover class="directory-image" />
+                <div class="directory-copy">
+                  <strong>{{ card.raisers_name }} & {{ card.dog_name }}</strong>
+                  <span>{{ card.category === "current" ? "Current raiser" : "Alumni" }} · {{ card.date_label || "No status" }}</span>
+                  <span v-if="!card.published" class="unpublished-label">Hidden from public</span>
+                </div>
+                <div class="directory-actions">
+                  <v-btn icon="mdi-pencil" variant="text" aria-label="Edit card" @click="editCard(card)" />
+                  <v-btn icon="mdi-delete-outline" variant="text" color="error" aria-label="Delete card" @click="deleteCard(card)" />
+                </div>
+              </v-card>
+            </section>
+          </section>
+        </v-window-item>
+
+        <v-window-item value="members">
+          <section class="members-card">
+            <div class="section-heading">
+              <div>
+                <h2>Account access</h2>
+                <p>New sign-ups start as General Members. Assign only the access each person needs.</p>
+              </div>
+              <v-btn variant="text" :loading="loading" @click="loadDashboard">Refresh</v-btn>
+            </div>
+
+            <div v-if="loading && !profiles.length" class="empty-state">Loading accounts…</div>
+            <div v-else-if="!profiles.length" class="empty-state">No member accounts yet.</div>
+            <div v-else class="profile-table">
+              <div class="profile-row profile-header">
+                <span>Member</span><span>Role</span><span>Action</span>
+              </div>
+              <div v-for="profile in profiles" :key="profile.user_id" class="profile-row">
+                <div class="profile-copy">
+                  <strong>{{ profile.display_name || "Member" }}</strong>
+                  <span>{{ profile.email }}</span>
+                  <span v-if="profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'">
+                    Protected primary Master
+                  </span>
+                  <UsPhoneField
+                    :model-value="phoneChanges[profile.user_id] ?? ''"
+                    label="Phone number"
+                    density="compact"
+                    hide-details
+                    :aria-label="`Phone number for ${profile.email}`"
+                    @update:model-value="updateMemberPhone(profile.user_id, $event)"
+                  />
+                </div>
+                <v-select
+                  v-model="roleChanges[profile.user_id]"
+                  :items="[
+                    { title: 'Master', value: 'master' },
+                    { title: 'Raiser', value: 'raiser' },
+                    { title: 'Sitter', value: 'sitter' },
+                    { title: 'General Member', value: 'member' },
+                  ]"
+                  density="compact"
+                  hide-details
+                  variant="outlined"
+                  class="role-select"
+                  :disabled="profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'"
+                  :aria-label="`Role for ${profile.email}`"
+                />
+                <div class="member-actions">
+                  <v-btn
+                    color="primary"
+                    variant="tonal"
+                    rounded="pill"
+                    :disabled="
+                      roleChanges[profile.user_id] === profile.role ||
+                      profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'
+                    "
+                    @click="saveRole(profile)"
+                  >
+                    Save role
+                  </v-btn>
+                  <v-btn
+                    variant="outlined"
+                    rounded="pill"
+                    :disabled="phoneChanges[profile.user_id] === profile.phone"
+                    :loading="saving"
+                    @click="saveMemberPhone(profile)"
+                  >
+                    Save phone
+                  </v-btn>
+                </div>
+              </div>
+            </div>
+          </section>
+        </v-window-item>
+
+        <v-window-item value="dogs">
+          <section class="dogs-layout">
+            <v-card class="editor-card" elevation="0">
+              <div class="section-heading">
+                <div>
+                  <h2>{{ dogForm.id ? "Edit dog and Raisers" : "Add a dog and assign Raisers" }}</h2>
+                  <p>Every active dog needs at least one assigned Raiser. Co-raisers can share a dog.</p>
+                </div>
+                <v-btn v-if="dogForm.id" variant="text" @click="resetDogForm">New dog</v-btn>
+              </div>
+              <form class="dog-form" @submit.prevent="saveDog">
+                <v-text-field
+                  v-model="dogForm.name"
+                  label="Dog name"
+                  maxlength="80"
+                  required
+                  variant="outlined"
+                />
+                <v-select
+                  v-model="dogForm.raiser_user_ids"
+                  :items="profiles.filter((profile) => profile.role === 'raiser').map((profile) => ({
+                    title: profile.display_name || profile.email,
+                    value: profile.user_id,
+                  }))"
+                  label="Assigned Raiser accounts"
+                  hint="All assigned Raisers can create availability and manage requests for this dog."
+                  persistent-hint
+                  multiple
+                  chips
+                  closable-chips
+                  variant="outlined"
+                />
+                <v-switch
+                  v-model="dogForm.active"
+                  label="Active dog (shown in the Sitter Sheet)"
+                  color="primary"
+                  hide-details
+                />
+                <div class="form-footer">
+                  <v-btn type="submit" color="primary" :loading="saving">
+                    {{ dogForm.id ? "Save dog" : "Create dog" }}
+                  </v-btn>
+                </div>
+              </form>
+            </v-card>
+
+            <section class="card-list-section">
+              <div class="section-heading">
+                <div>
+                  <h2>Dogs</h2>
+                  <p>{{ dogs.filter((dog) => dog.active).length }} active</p>
+                </div>
+                <v-btn variant="text" :loading="loading" @click="loadDashboard">Refresh</v-btn>
+              </div>
+              <div v-if="loading && !dogs.length" class="empty-state">Loading dogs…</div>
+              <div v-else-if="!dogs.length" class="empty-state">
+                No dogs yet. Create one after assigning at least one account the Raiser role.
+              </div>
+              <v-card v-for="dog in dogs" :key="dog.id" class="directory-card" elevation="0">
+                <div class="directory-copy">
+                  <strong>{{ dog.name }}</strong>
+                  <span>{{ dog.active ? "Active" : "Inactive" }}</span>
+                  <span>
+                    Raisers:
+                    {{
+                      dog.raiser_user_ids
+                        .map((id) => profiles.find((profile) => profile.user_id === id)?.display_name
+                          || profiles.find((profile) => profile.user_id === id)?.email)
+                        .filter(Boolean)
+                        .join(", ") || "None assigned"
+                    }}
+                  </span>
+                </div>
+                <div class="directory-actions">
+                  <v-btn
+                    :to="{ name: 'dog-feedback', params: { dogId: dog.id } }"
+                    icon="mdi-clipboard-text"
+                    variant="text"
+                    :aria-label="`View ${dog.name} sitting feedback`"
+                  />
+                  <v-btn icon="mdi-pencil" variant="text" :aria-label="`Edit ${dog.name}`" @click="editDog(dog)" />
+                </div>
+              </v-card>
+            </section>
+          </section>
+        </v-window-item>
+      </v-window>
+    </v-container>
+  </main>
+</template>
+
+<style scoped>
+.officer-page {
+  min-height: 75vh;
+  padding: 48px 0 80px;
+  background:
+    radial-gradient(ellipse at 92% 0%, rgba(244, 201, 93, 0.12), transparent 30rem),
+    var(--color-background);
+}
+
+.officer-container {
+  max-width: 1180px !important;
+}
+
+.page-header,
+.section-heading,
+.form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.page-header {
+  margin-bottom: 30px;
+}
+
+.eyebrow {
+  margin-bottom: 8px;
+  color: var(--color-accent);
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+h1,
+h2 {
+  color: var(--color-heading);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+h1 {
+  font-size: clamp(2.2rem, 5vw, 3rem);
+}
+
+.page-header p,
+.section-heading p {
+  margin-top: 6px;
+  color: var(--color-muted);
+}
+
+.officer-tabs {
+  margin-bottom: 22px;
+}
+
+.cards-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.dogs-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 0.9fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.dog-form {
+  display: grid;
+  gap: 8px;
+}
+
+.editor-card,
+.members-card {
+  padding: clamp(20px, 4vw, 30px);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: var(--color-shadow);
+}
+
+.section-heading {
+  align-items: flex-start;
+  margin-bottom: 22px;
+}
+
+.section-heading h2 {
+  font-size: 1.3rem;
+}
+
+.section-heading p {
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.card-form {
+  display: grid;
+  gap: 4px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 14px;
+}
+
+.photo-preview {
+  margin: 4px 0 16px;
+  border-radius: 12px;
+}
+
+.directory-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.directory-image {
+  flex: 0 0 auto;
+  border-radius: 10px;
+}
+
+.directory-copy,
+.profile-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.directory-copy strong,
+.profile-copy strong {
+  overflow: hidden;
+  color: var(--color-heading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.directory-copy span,
+.profile-copy span {
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 0.82rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unpublished-label {
+  color: #a45b08 !important;
+  font-weight: 650;
+}
+
+.directory-actions {
+  display: flex;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.empty-state {
+  padding: 28px 16px;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.profile-table {
+  display: grid;
+}
+
+.profile-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(150px, 200px) 130px;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.profile-header {
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.role-select {
+  min-width: 0;
+}
+
+.member-actions {
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .cards-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .dogs-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .page-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-row {
+    grid-template-columns: minmax(0, 1fr) minmax(130px, 160px);
+  }
+
+  .profile-row > :last-child {
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .profile-header {
+    display: none;
+  }
+
+  .directory-card {
+    gap: 9px;
+  }
+
+  .directory-actions {
+    flex-direction: column;
+  }
+}
+</style>

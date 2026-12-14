@@ -1,8 +1,19 @@
 <script setup lang="ts">
+import { onMounted, ref } from "vue";
 import { RouterView } from "vue-router";
 import NavBar from "./components/common/NavBar.vue";
 import ContactSection from "./components/common/ContactSection.vue";
 import SiteFooter from "./components/common/SiteFooter.vue";
+import { initializeAuth } from "@/lib/auth";
+
+const authInitializationError = ref("");
+
+onMounted(() => {
+  void initializeAuth().catch((error: unknown) => {
+    authInitializationError.value =
+      error instanceof Error ? error.message : "Could not initialize authentication.";
+  });
+});
 </script>
 
 <template>
@@ -11,6 +22,15 @@ import SiteFooter from "./components/common/SiteFooter.vue";
 
     <!-- RouterView swaps out HomeView, RaisersView, etc. -->
     <v-main>
+      <v-alert
+        v-if="authInitializationError"
+        type="error"
+        variant="tonal"
+        class="mx-auto mt-4"
+        max-width="1000"
+      >
+        {{ authInitializationError }}
+      </v-alert>
       <RouterView />
     </v-main>
 
