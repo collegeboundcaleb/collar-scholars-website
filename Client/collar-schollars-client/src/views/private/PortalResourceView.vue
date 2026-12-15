@@ -129,7 +129,7 @@ h1 {
 
 .section-summary {
   margin-top: 16px;
-  color: var(--color-accent-2);
+  color: var(--color-muted);
   font-size: 1.08rem;
   font-weight: 650;
   line-height: 1.6;

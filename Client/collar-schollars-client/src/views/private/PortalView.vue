@@ -490,7 +490,7 @@ h1 {
 
 .section-summary {
   margin-top: 10px;
-  color: var(--color-accent);
+  color: var(--color-muted);
   font-weight: 650;
   line-height: 1.55;
 }

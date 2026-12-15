@@ -31,10 +31,6 @@ const flipped = ref(false)
         </div>
 
         <div class="front-content">
-          <span class="front-badge">
-            <v-icon icon="mdi-paw" size="16" />
-            {{ raiser.category === 'current' ? 'Current raiser' : 'Raiser alumni' }}
-          </span>
           <div class="front-copy">
             <p v-if="raiser.date_label" class="front-date">{{ raiser.date_label }}</p>
             <h2 class="front-title">
@@ -208,21 +204,6 @@ const flipped = ref(false)
   align-items: flex-start;
   width: 100%;
   gap: 18px;
-}
-
-.front-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  border-radius: 999px;
-  background: rgba(15, 35, 57, 0.48);
-  color: #fff;
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  backdrop-filter: blur(12px);
 }
 
 .front-copy {
