@@ -75,7 +75,8 @@ const feedbackForm = reactive({
   groomingNotes: "",
   greetingNotes: "",
   publicConfidenceNotes: "",
-  doorwayBehavior: [] as string[],
+  doorwayWaited: "",
+  doorwayBolted: "",
   furnitureNotes: "",
   bathroomNotes: "",
   biggestIssue: "",
@@ -591,10 +592,11 @@ async function completeRequest() {
 }
 
 function canSubmitFeedback(request: RequestWithDetails) {
-  const sittingEndedAt = request.actual_end_at ?? request.request_end_at;
   return (
+    isSitter.value &&
+    request.sitter_user_id === authUser.value?.id &&
     request.status === "accepted" &&
-    new Date(sittingEndedAt).getTime() <= currentTime.value
+    new Date(request.actual_end_at ?? request.request_end_at).getTime() <= currentTime.value
   );
 }
 
@@ -603,8 +605,8 @@ function openFeedbackDialog(request: RequestWithDetails) {
   Object.assign(feedbackForm, {
     sitterName: authProfile.value?.display_name || authProfile.value?.email || "",
     volunteerHours: Number((
-      (new Date(request.actual_end_at ?? request.request_end_at).getTime() -
-        new Date(request.actual_start_at ?? request.request_start_at).getTime()) /
+      (new Date(request.request_end_at).getTime() -
+        new Date(request.request_start_at).getTime()) /
       3_600_000
     ).toFixed(2)),
     adjustmentNotes: "",
@@ -612,7 +614,8 @@ function openFeedbackDialog(request: RequestWithDetails) {
     groomingNotes: "",
     greetingNotes: "",
     publicConfidenceNotes: "",
-    doorwayBehavior: [],
+    doorwayWaited: "",
+    doorwayBolted: "",
     furnitureNotes: "",
     bathroomNotes: "",
     biggestIssue: "",
@@ -621,10 +624,6 @@ function openFeedbackDialog(request: RequestWithDetails) {
   });
   errorMessage.value = "";
   feedbackDialog.value = true;
-}
-
-function setDoorwayBehavior(answers: string[]) {
-  feedbackForm.doorwayBehavior = answers.slice(0, 2);
 }
 
 async function submitFeedback() {
@@ -649,23 +648,26 @@ async function submitFeedback() {
     errorMessage.value = "Complete every required feedback field before submitting.";
     return;
   }
-  if (
-    feedbackForm.doorwayBehavior.length === 0 ||
-    feedbackForm.doorwayBehavior.length > 2
-  ) {
-    errorMessage.value = "Choose one or two doorway behavior answers.";
+  if (!feedbackForm.doorwayWaited || !feedbackForm.doorwayBolted) {
+    errorMessage.value = "Answer both doorway behavior questions.";
     return;
   }
-  if (!Number.isFinite(feedbackForm.volunteerHours) || feedbackForm.volunteerHours <= 0) {
-    errorMessage.value = "Enter the volunteer hours for this sitting.";
+  if (
+    !Number.isFinite(feedbackForm.volunteerHours) ||
+    feedbackForm.volunteerHours <= 0 ||
+    feedbackForm.volunteerHours > 504
+  ) {
+    errorMessage.value = "The sitting duration must be greater than 0 and no more than 504 hours.";
     return;
   }
 
   saving.value = true;
   try {
+    const { doorwayWaited, doorwayBolted, ...feedbackResponses } = feedbackForm;
     await submitSitterFeedback({
       requestId: request.id,
-      ...feedbackForm,
+      ...feedbackResponses,
+      doorwayBehavior: [doorwayWaited, doorwayBolted],
     });
     feedbackRequestIds.value = new Set([...feedbackRequestIds.value, request.id]);
     feedbackDialog.value = false;
@@ -1009,6 +1011,18 @@ onUnmounted(() => {
                 <p v-if="canSubmitFeedback(request) && feedbackRequestIds.has(request.id)">
                   Feedback submitted. Thank you!
                 </p>
+                <p
+                  v-if="
+                    isSitter &&
+                    request.status === 'accepted' &&
+                    request.sitter_user_id === authUser?.id &&
+                    !canSubmitFeedback(request) &&
+                    !feedbackRequestIds.has(request.id)
+                  "
+                  class="contact-missing"
+                >
+                  Sitter feedback opens after this sitting ends.
+                </p>
               </div>
               <div class="request-actions">
                 <template
@@ -1248,115 +1262,168 @@ onUnmounted(() => {
         <v-card-title>Sitter feedback</v-card-title>
         <v-card-text>
           <p v-if="selectedFeedbackRequest" class="dialog-description">
-            {{ selectedFeedbackRequest.dog_name }} · sitting started
+            {{ selectedFeedbackRequest.dog_name }} · scheduled to start
             {{ formatDate(selectedFeedbackRequest.request_start_at) }}.
             This feedback is shared with the dog’s assigned Raisers and Masters.
           </p>
+          <v-alert type="warning" variant="tonal" density="compact" class="mb-4">
+            This form opens after the sitting ends. Submitting saves it permanently for now; it
+            cannot currently be edited or reopened, and volunteer hours do not have a separate
+            approval step.
+          </v-alert>
+          <p class="feedback-question">What is your name?</p>
           <v-text-field
             v-model="feedbackForm.sitterName"
-            label="What is your name?"
+            label="Name"
+            aria-label="What is your name?"
             maxlength="120"
             required
             variant="outlined"
           />
+          <p class="feedback-question">What date did you start sitting the puppy?</p>
           <v-text-field
             :model-value="selectedFeedbackRequest ? formatDate(selectedFeedbackRequest.request_start_at) : ''"
-            label="What date did you start sitting the puppy?"
+            label="Sitting date"
+            aria-label="What date did you start sitting the puppy?"
             readonly
             variant="outlined"
           />
+          <p class="feedback-question">How long did you puppy sit? (for volunteer hours)</p>
           <v-text-field
             v-model.number="feedbackForm.volunteerHours"
-            label="How long did you puppy sit? (for volunteer hours)"
+            label="Hours"
+            aria-label="How long did you puppy sit? (for volunteer hours)"
             type="number"
-            min="0.25"
-            max="168"
+            min="0"
+            max="504"
             step="0.25"
+            readonly
+            hint="Calculated from the requested Sitter Sheet time. A Master can correct it after submission."
+            persistent-hint
             required
             variant="outlined"
           />
+          <p class="feedback-question">
+            How did the puppy adjust in the first few hours? As the days passed?
+          </p>
           <v-textarea
             v-model="feedbackForm.adjustmentNotes"
-            label="How did the puppy adjust in the first few hours? As the days passed?"
+            label="Your answer"
+            aria-label="How did the puppy adjust in the first few hours? As the days passed?"
             required
             rows="3"
             variant="outlined"
           />
+          <p class="feedback-question">
+            How did the puppy interact with children and other pets?
+          </p>
           <v-textarea
             v-model="feedbackForm.childrenPetsNotes"
-            label="How did the puppy interact with children and other pets?"
+            label="Your answer"
+            aria-label="How did the puppy interact with children and other pets?"
             required
             rows="3"
             variant="outlined"
           />
+          <p class="feedback-question">How was the puppy during grooming sessions?</p>
           <v-textarea
             v-model="feedbackForm.groomingNotes"
-            label="How was the puppy during grooming sessions?"
+            label="Your answer"
+            aria-label="How was the puppy during grooming sessions?"
             required
             rows="3"
             variant="outlined"
           />
+          <p class="feedback-question">
+            How was the puppy's greeting behavior with people and other dogs?
+          </p>
           <v-textarea
             v-model="feedbackForm.greetingNotes"
-            label="How was the puppy's greeting behavior with people and other dogs?"
+            label="Your answer"
+            aria-label="How was the puppy's greeting behavior with people and other dogs?"
             required
             rows="3"
             variant="outlined"
           />
+          <p class="feedback-question">
+            Was the puppy confident in public? If not, explain.
+          </p>
           <v-textarea
             v-model="feedbackForm.publicConfidenceNotes"
-            label="Was the puppy confident in public? If not, explain."
+            label="Your answer"
+            aria-label="Was the puppy confident in public? If not, explain."
             required
             rows="3"
             variant="outlined"
           />
+          <p class="feedback-question">Did the puppy wait at doorways?</p>
           <v-select
-            :model-value="feedbackForm.doorwayBehavior"
-            label="Did the puppy wait at doorways?"
-            :items="[
-              'Yes',
-              'No',
-              'Yes, they bolted through',
-              'No, they did not bolt through',
-            ]"
-            multiple
-            chips
+            v-model="feedbackForm.doorwayWaited"
+            label="Select yes or no"
+            aria-label="Did the puppy wait at doorways?"
+            :items="['Yes', 'No']"
             required
             variant="outlined"
-            @update:model-value="setDoorwayBehavior"
           />
-          <p class="validation-hint">Choose up to two answers.</p>
+          <p class="feedback-question">Did the puppy bolt through a doorway?</p>
+          <v-select
+            v-model="feedbackForm.doorwayBolted"
+            label="Select yes or no"
+            aria-label="Did the puppy bolt through a doorway?"
+            :items="[
+              { title: 'Yes', value: 'Yes, they bolted through' },
+              { title: 'No', value: 'No, they did not bolt through' },
+            ]"
+            required
+            variant="outlined"
+          />
+          <p class="feedback-question">
+            Did the puppy jump on beds or furniture without being asked? If so, what was the situation?
+          </p>
           <v-textarea
             v-model="feedbackForm.furnitureNotes"
-            label="Did the puppy jump on beds or furniture without being asked? If so, what was the situation?"
+            label="Your answer"
+            aria-label="Did the puppy jump on beds or furniture without being asked? If so, what was the situation?"
             required
             rows="3"
             variant="outlined"
           />
+          <p class="feedback-question">
+            How many times did the puppy go to the bathroom? Were there any accidents? (estimate is fine)
+          </p>
           <v-textarea
             v-model="feedbackForm.bathroomNotes"
-            label="How many times did the puppy go to the bathroom? Were there any accidents? (estimate is fine)"
+            label="Your answer"
+            aria-label="How many times did the puppy go to the bathroom? Were there any accidents? (estimate is fine)"
             required
             rows="3"
             variant="outlined"
           />
+          <p class="feedback-question">What was the biggest issue you had?</p>
           <v-textarea
             v-model="feedbackForm.biggestIssue"
-            label="What was the biggest issue you had?"
+            label="Your answer"
+            aria-label="What was the biggest issue you had?"
             required
             rows="3"
             variant="outlined"
           />
+          <p class="feedback-question">
+            How would you describe the puppy's overall behavior at your home? In public?
+          </p>
           <v-textarea
             v-model="feedbackForm.overallBehavior"
-            label="How would you describe the puppy's overall behavior at your home? In public?"
+            label="Your answer"
+            aria-label="How would you describe the puppy's overall behavior at your home? In public?"
             required
             rows="3"
             variant="outlined"
           />
+          <p class="feedback-question">Any other comments for the Puppy Raiser?</p>
           <v-textarea
             v-model="feedbackForm.additionalComments"
-            label="Any other comments for the Puppy Raiser?"
+            label="Your answer"
+            aria-label="Any other comments for the Puppy Raiser?"
             required
             rows="3"
             variant="outlined"
@@ -1817,6 +1884,14 @@ h1 {
   margin-bottom: 18px;
   color: var(--color-muted);
   line-height: 1.6;
+}
+
+.feedback-question {
+  margin: 4px 0 6px;
+  color: var(--color-heading);
+  font-weight: 650;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .time-fields {

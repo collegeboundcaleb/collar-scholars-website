@@ -3,7 +3,10 @@ import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { authRole, authUser } from "@/lib/auth";
 import { listDogsForFeedback, listRaiserProfiles, type RaiserProfileOption } from "@/services/dogs";
-import { listSitterFeedback } from "@/services/sitterFeedback";
+import {
+  listSitterFeedback,
+  updateSitterFeedbackSittingDetails,
+} from "@/services/sitterFeedback";
 import {
   deleteRaiserPhoto,
   listAllRaiserCards,
@@ -23,8 +26,11 @@ const saving = ref(false);
 const errorMessage = ref("");
 const successMessage = ref("");
 const editDialog = ref(false);
+const feedbackDetailsDialog = ref(false);
+const editingFeedback = ref<SitterFeedback | null>(null);
 const photoFile = ref<File | null>(null);
 const previewUrl = ref("");
+const feedbackDetailsForm = reactive({ sittingDate: "", volunteerHours: 0 });
 
 function emptyCard(): RaiserCardInput {
   return {
@@ -60,11 +66,14 @@ const dogCards = computed(() =>
 );
 const currentCard = computed(() => dogCards.value.find((card) => card.category === "current") ?? null);
 const isMaster = computed(() => authRole.value === "master");
+const canEditSittingDetails = computed(() =>
+  isMaster.value || (authRole.value === "raiser" && Boolean(currentDog.value)),
+);
 const canEditCard = computed(() => isMaster.value || Boolean(currentCard.value));
 const roleDescription = computed(() =>
   isMaster.value
-    ? "Master access: view every dog’s sitting feedback and update its public card."
-    : "View feedback for your assigned dogs and update their public card details.",
+    ? "Master access: view every dog’s sitting feedback, update sitting details, and manage its public card."
+    : "View feedback for your assigned dogs, adjust sitting details, and update public card details.",
 );
 
 async function loadData() {
@@ -200,6 +209,68 @@ function formatDate(value: string) {
   }).format(new Date(`${value}T12:00:00`));
 }
 
+function formatDoorwayBehavior(answers: string[]) {
+  const waited = answers.find((answer) => answer === "Yes" || answer === "No");
+  const bolted = answers.find(
+    (answer) =>
+      answer === "Yes, they bolted through" || answer === "No, they did not bolt through",
+  );
+  if (waited && bolted) {
+    return `Waited at doorways: ${waited}; Bolted through: ${bolted.startsWith("Yes") ? "Yes" : "No"}.`;
+  }
+  return answers.join(", ");
+}
+
+function openFeedbackDetailsEditor(entry: SitterFeedback) {
+  if (!canEditSittingDetails.value) return;
+  editingFeedback.value = entry;
+  feedbackDetailsForm.sittingDate = entry.sitting_date;
+  feedbackDetailsForm.volunteerHours = entry.volunteer_hours;
+  errorMessage.value = "";
+  successMessage.value = "";
+  feedbackDetailsDialog.value = true;
+}
+
+async function saveFeedbackDetails() {
+  if (!canEditSittingDetails.value || !editingFeedback.value) return;
+  errorMessage.value = "";
+  successMessage.value = "";
+  if (!feedbackDetailsForm.sittingDate) {
+    errorMessage.value = "Choose the sitting start date.";
+    return;
+  }
+  if (
+    !Number.isFinite(feedbackDetailsForm.volunteerHours) ||
+    feedbackDetailsForm.volunteerHours <= 0 ||
+    feedbackDetailsForm.volunteerHours > 504
+  ) {
+    errorMessage.value = "Enter sitting hours greater than 0 and no more than 504.";
+    return;
+  }
+
+  saving.value = true;
+  try {
+    await updateSitterFeedbackSittingDetails({
+      feedbackId: editingFeedback.value.id,
+      sittingDate: feedbackDetailsForm.sittingDate,
+      volunteerHours: feedbackDetailsForm.volunteerHours,
+    });
+    editingFeedback.value.sitting_date = feedbackDetailsForm.sittingDate;
+    editingFeedback.value.volunteer_hours = feedbackDetailsForm.volunteerHours;
+    feedback.value.sort((a, b) =>
+      b.sitting_date.localeCompare(a.sitting_date) ||
+      b.submitted_at.localeCompare(a.submitted_at),
+    );
+    feedbackDetailsDialog.value = false;
+    successMessage.value = "Sitting date and hours updated.";
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not update sitting details.";
+  } finally {
+    saving.value = false;
+  }
+}
+
 watch(dogId, () => {
   void loadData();
 }, { immediate: true });
@@ -309,13 +380,22 @@ onUnmounted(() => {
                 </div>
               </v-expansion-panel-title>
               <v-expansion-panel-text>
+                <div v-if="canEditSittingDetails" class="feedback-admin-actions">
+                  <v-btn
+                    variant="tonal"
+                    prepend-icon="mdi-pencil"
+                    @click="openFeedbackDetailsEditor(entry)"
+                  >
+                    Edit sitting date and hours
+                  </v-btn>
+                </div>
                 <dl class="answer-list">
                   <div><dt>Adjustment in the first few hours and over time</dt><dd>{{ entry.adjustment_notes }}</dd></div>
                   <div><dt>Children and other pets</dt><dd>{{ entry.children_pets_notes }}</dd></div>
                   <div><dt>Grooming</dt><dd>{{ entry.grooming_notes }}</dd></div>
                   <div><dt>Greetings with people and other dogs</dt><dd>{{ entry.greeting_notes }}</dd></div>
                   <div><dt>Confidence in public</dt><dd>{{ entry.public_confidence_notes }}</dd></div>
-                  <div><dt>Waited at doorways</dt><dd>{{ entry.doorway_behavior.join(", ") }}</dd></div>
+                  <div><dt>Doorway behavior</dt><dd>{{ formatDoorwayBehavior(entry.doorway_behavior) }}</dd></div>
                   <div><dt>Beds and furniture</dt><dd>{{ entry.furniture_notes }}</dd></div>
                   <div><dt>Bathroom trips and accidents</dt><dd>{{ entry.bathroom_notes }}</dd></div>
                   <div><dt>Biggest issue</dt><dd>{{ entry.biggest_issue }}</dd></div>
@@ -411,6 +491,38 @@ onUnmounted(() => {
           <v-btn variant="text" @click="editDialog = false">Cancel</v-btn>
           <v-btn color="primary" rounded="pill" :loading="saving" @click="saveCard">
             Save card
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="feedbackDetailsDialog" max-width="480">
+      <v-card class="edit-card">
+        <v-card-title>Edit sitting details</v-card-title>
+        <v-card-text>
+          <v-text-field
+            v-model="feedbackDetailsForm.sittingDate"
+            label="Sitting start date"
+            type="date"
+            required
+            variant="outlined"
+          />
+          <v-text-field
+            v-model.number="feedbackDetailsForm.volunteerHours"
+            label="Volunteer hours"
+            type="number"
+            min="0.25"
+            max="504"
+            step="0.25"
+            required
+            variant="outlined"
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="feedbackDetailsDialog = false">Cancel</v-btn>
+          <v-btn color="primary" rounded="pill" :loading="saving" @click="saveFeedbackDetails">
+            Save details
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -512,6 +624,12 @@ h1 {
 
 .feedback-section {
   margin-top: 32px;
+}
+
+.feedback-admin-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 16px;
 }
 
 .section-title {

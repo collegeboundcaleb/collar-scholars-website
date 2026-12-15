@@ -18,12 +18,29 @@ export interface SitterFeedbackInput {
   additionalComments: string;
 }
 
+export interface SitterFeedbackSittingDetails {
+  feedbackId: string;
+  sittingDate: string;
+  volunteerHours: number;
+}
+
 export async function listSitterFeedback(dogId?: string): Promise<SitterFeedback[]> {
   const { data, error } = await requireSupabase().rpc("list_sitter_feedback", {
     p_dog_id: dogId ?? null,
   });
   if (error) throw error;
   return data as SitterFeedback[];
+}
+
+export async function updateSitterFeedbackSittingDetails(
+  input: SitterFeedbackSittingDetails,
+) {
+  const { error } = await requireSupabase().rpc("update_sitter_feedback_sitting_details", {
+    p_feedback_id: input.feedbackId,
+    p_sitting_date: input.sittingDate,
+    p_volunteer_hours: input.volunteerHours,
+  });
+  if (error) throw error;
 }
 
 export async function listMyFeedbackRequestIds(userId: string): Promise<Set<string>> {

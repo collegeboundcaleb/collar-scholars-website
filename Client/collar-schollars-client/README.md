@@ -67,11 +67,19 @@ Run [`supabase/migrations/20261214030000_accepted_sitting_contacts.sql`](./supab
 
 Run [`supabase/migrations/20261214040000_format_us_phone_numbers.sql`](./supabase/migrations/20261214040000_format_us_phone_numbers.sql) after migration 300. It formats existing 10-digit numbers as `(405) 404-8425`, converts 11-digit numbers beginning with `1`, and stores future numbers in that format. Other existing numbers are left untouched; members can clear and re-enter those as 10-digit U.S. numbers.
 
+Run [`supabase/migrations/20261214050000_feedback_available_after_acceptance.sql`](./supabase/migrations/20261214050000_feedback_available_after_acceptance.sql) after migration 400. It temporarily makes the sitter feedback form available as soon as a request is accepted; migration 800 restores the sitting-end requirement.
+
+Run [`supabase/migrations/20261214060000_doorway_feedback_answers.sql`](./supabase/migrations/20261214060000_doorway_feedback_answers.sql) after migration 500. It validates one answer each for waiting at a doorway and bolting through, while leaving previously submitted feedback unchanged.
+
+Run [`supabase/migrations/20261214070000_sitter_feedback_admin_adjustments.sql`](./supabase/migrations/20261214070000_sitter_feedback_admin_adjustments.sql) after migration 600. It raises the sitting-hours limit to 504, derives submitted hours and start date from the requested Sitter Sheet time, makes those values read-only to Sitters, and lets Masters correct them from the dog feedback page.
+
+Run [`supabase/migrations/20261214080000_sitter_feedback_end_time_and_raiser_edits.sql`](./supabase/migrations/20261214080000_sitter_feedback_end_time_and_raiser_edits.sql) after migration 700. It hides and blocks feedback submission until the accepted sitting's actual end time (or scheduled end time if actual times are not recorded), and lets assigned Raisers edit the sitting date and service hours for their dogs.
+
 The portal is available at `/portal` to all signed-in roles. Sitter/raiser resources are limited to Masters, Raisers, and Sitters; raiser operations resources are limited to Masters and Raisers. Masters can manage portal text, links, visibility, and ordering from **Member Portal → Manage Portal Content**. Public-page editing and site-wide appearance controls are not included yet.
 
 After the fourth migration, use **Member Portal → Manage dogs & Raisers** as a Master to create each dog and assign one or more accounts with the Raiser role. Existing dogs are seeded from current raiser cards and availability; review their assignments, since the migration can only infer assignments from linked Raiser accounts and availability creators.
 
-Masters and assigned Raisers can use **Member Portal → Dogs & sitter feedback** to review each dog’s submitted forms and update its current public card. Masters can create a missing card and manage its photo. Sitters can submit feedback from an accepted request after the scheduled or Raiser-recorded actual end time, even before a Raiser confirms completion.
+Masters and assigned Raisers can use **Member Portal → Dogs & sitter feedback** to review each dog’s submitted forms and update its current public card and sitting details. Masters can create a missing card and manage its photo. Sitters can submit feedback after the accepted sitting ends; Masters and assigned Raisers can correct the recorded sitting date and service hours.
 
 Raiser-card creation requires selecting an account with the Raiser role and a dog already listed under **Dogs & Raisers**. Bio text is limited to 600 characters. Sort order controls the card’s position within its section: lower numbers appear first; increments of 10 leave room to insert cards between them.
 
