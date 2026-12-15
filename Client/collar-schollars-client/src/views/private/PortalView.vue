@@ -111,7 +111,7 @@ onMounted(() => {
       <div class="member-badge">
         <v-icon icon="mdi-paw" size="22" />
         <span>{{ roleLabel }} access</span>
-      </div>
+      </div> 
     </v-container>
 
     <v-container v-if="authRole === 'master'" class="master-tools-container pb-8" max-width="1200">
