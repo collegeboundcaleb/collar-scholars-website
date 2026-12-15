@@ -1,3 +1,9 @@
+<script setup lang="ts">
+import { usePublicPageContent } from "@/composables/usePublicPageContent";
+
+const { content, errorMessage } = usePublicPageContent("events");
+</script>
+
 <template>
   <div class="events-page-bg py-16">
     <v-container>
@@ -6,21 +12,25 @@
         max-width="1080"
       >
         <div class="text-center mb-8">
-          <p class="eyebrow">Come learn, connect, and pitch in</p>
+          <p class="eyebrow">{{ content.eyebrow }}</p>
           <h1 class="text-h3 font-weight-bold mb-4 events-title">
-            Upcoming Events
+            {{ content.title }}
           </h1>
           <p
             class="text-body-1 text-md-h6 font-weight-regular line-height-relaxed events-description mx-auto"
           >
-            Stay in the loop with everything Collar Scholars — from meetings to puppy
-            socials to volunteer opportunities. Our live calendar has all the good stuff.
+            {{ content.description }}
           </p>
         </div>
 
+        <v-alert v-if="errorMessage" type="warning" variant="tonal" class="mb-6">
+          The latest page content could not be loaded. Showing the saved default content.
+          {{ errorMessage }}
+        </v-alert>
+
         <div class="calendar-container rounded-xl overflow-hidden">
           <iframe
-            src="https://calendar.google.com/calendar/embed?src=sponsor.collarscholarsuark%40gmail.com&ctz=America%2FChicago"
+            :src="content.calendarUrl"
             class="w-100"
             height="600"
             frameborder="0"

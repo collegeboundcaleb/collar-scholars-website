@@ -3,7 +3,6 @@ import { onMounted, ref } from "vue";
 import { RouterView } from "vue-router";
 import NavBar from "./components/common/NavBar.vue";
 import ContactSection from "./components/common/ContactSection.vue";
-import SiteFooter from "./components/common/SiteFooter.vue";
 import { initializeAuth } from "@/lib/auth";
 
 const authInitializationError = ref("");
@@ -34,9 +33,8 @@ onMounted(() => {
       <RouterView />
     </v-main>
 
-    <!-- Global Footer Elements -->
+    <!-- Global contact section -->
     <ContactSection />
-    <SiteFooter />
   </v-app>
 </template>
 

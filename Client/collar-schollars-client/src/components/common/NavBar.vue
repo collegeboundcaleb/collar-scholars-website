@@ -1,41 +1,41 @@
 ﻿<script setup lang="ts">
-import { computed, ref } from "vue";
-import { useRouter } from "vue-router";
-import { authProfile, authUser, signOut } from "@/lib/auth";
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { authProfile, authUser, signOut } from '@/lib/auth'
 // 1. Import the logo explicitly
-import logoImg from "../../assets/images/logo.png";
+import logoImg from '../../assets/images/logo.png'
 
-const drawer = ref(false);
-const router = useRouter();
-const navError = ref("");
+const drawer = ref(false)
+const router = useRouter()
+const navError = ref('')
 const publicLinks = [
-  { title: "About Us", to: "/" },
-  { title: "Get Involved", to: "/involved" },
-  { title: "Events", to: "/events" },
-  { title: "Raisers", to: "/raisers" },
-  { title: "Support", to: "/support" },
-];
+  { title: 'About Us', to: '/' },
+  { title: 'Get Involved', to: '/involved' },
+  { title: 'Events', to: '/events' },
+  { title: 'Raisers', to: '/raisers' },
+  { title: 'Support', to: '/support' },
+]
 const links = computed(() => [
   ...publicLinks,
-  ...(authUser.value ? [{ title: "Portal", to: "/portal" }] : []),
-]);
+  ...(authUser.value ? [{ title: 'Portal', to: '/portal' }] : []),
+])
 
-const logoSize = "52px";
+const logoSize = '52px'
 
 async function handleSignOut() {
-  navError.value = "";
+  navError.value = ''
   try {
-    await signOut();
-    drawer.value = false;
-    await router.push("/");
+    await signOut()
+    drawer.value = false
+    await router.push('/')
   } catch (error) {
-    navError.value = error instanceof Error ? error.message : "Could not sign out.";
+    navError.value = error instanceof Error ? error.message : 'Could not sign out.'
   }
 }
 </script>
 
 <template>
-  <v-app-bar class="site-nav" color="white" elevation="0" height="76">
+  <v-app-bar class="site-nav" color="white" elevation="0" height="72">
     <div class="nav-content">
       <router-link to="/" class="brand-link" aria-label="Collar Scholars home">
         <v-img
@@ -49,14 +49,17 @@ async function handleSignOut() {
 
       <v-spacer></v-spacer>
 
-      <nav class="desktop-links d-none d-md-flex" aria-label="Main navigation">
+      <nav class="desktop-links d-none d-lg-flex" aria-label="Main navigation">
         <v-btn
           v-for="link in links"
           :key="link.title"
           :to="link.to"
           variant="text"
           class="nav-link text-none"
-          :class="{ 'support-link': link.title === 'Support' }"
+          :class="{
+            'support-link': link.title === 'Support',
+            'portal-link': link.title === 'Portal',
+          }"
         >
           {{ link.title }}
         </v-btn>
@@ -72,7 +75,7 @@ async function handleSignOut() {
       </nav>
 
       <v-app-bar-nav-icon
-        class="d-flex d-md-none"
+        class="d-flex d-lg-none"
         :aria-label="drawer ? 'Close navigation menu' : 'Open navigation menu'"
         :aria-expanded="drawer"
         @click="drawer = !drawer"
@@ -127,7 +130,7 @@ async function handleSignOut() {
   display: flex;
   width: 100%;
   align-items: center;
-  padding: 0 clamp(16px, 4vw, 52px);
+  padding: 0 clamp(16px, 3vw, 40px);
 }
 
 .brand-link {
@@ -143,21 +146,23 @@ async function handleSignOut() {
 }
 
 .brand-name {
-  font-size: 1.08rem;
+  font-size: 1rem;
   font-weight: 750;
   letter-spacing: -0.025em;
 }
 
 .desktop-links {
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .nav-link {
   min-height: 42px;
+  padding: 0 12px !important;
   border-radius: 999px;
   color: var(--color-heading);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .nav-link:hover,
@@ -167,10 +172,15 @@ async function handleSignOut() {
 }
 
 .support-link {
-  margin-left: 8px;
-  padding: 0 18px !important;
+  margin-left: 4px;
+  margin-right: 14px;
+  padding: 0 16px !important;
   color: var(--color-heading);
   background: var(--color-cta);
+}
+
+.portal-link {
+  margin-right: 16px;
 }
 
 .support-link:hover {

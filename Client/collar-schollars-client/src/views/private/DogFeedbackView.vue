@@ -1,283 +1,292 @@
 <script setup lang="ts">
-import { computed, onUnmounted, reactive, ref, watch } from "vue";
-import { useRoute } from "vue-router";
-import { authRole, authUser } from "@/lib/auth";
-import { listDogsForFeedback, listRaiserProfiles, type RaiserProfileOption } from "@/services/dogs";
-import {
-  listSitterFeedback,
-  updateSitterFeedbackSittingDetails,
-} from "@/services/sitterFeedback";
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { authRole, authUser } from '@/lib/auth'
+import { listDogsForFeedback, listRaiserProfiles, type RaiserProfileOption } from '@/services/dogs'
+import { listSitterFeedback, updateSitterFeedbackSittingDetails } from '@/services/sitterFeedback'
 import {
   deleteRaiserPhoto,
   listAllRaiserCards,
   saveRaiserCard,
   uploadRaiserPhoto,
   type RaiserCardInput,
-} from "@/services/raiserCards";
-import type { Dog, RaiserCard, SitterFeedback } from "@/types/app";
+} from '@/services/raiserCards'
+import type { Dog, RaiserCard, SitterFeedback } from '@/types/app'
 
-const route = useRoute();
-const dogs = ref<Dog[]>([]);
-const feedback = ref<SitterFeedback[]>([]);
-const cards = ref<RaiserCard[]>([]);
-const raisers = ref<RaiserProfileOption[]>([]);
-const loading = ref(true);
-const saving = ref(false);
-const errorMessage = ref("");
-const successMessage = ref("");
-const editDialog = ref(false);
-const feedbackDetailsDialog = ref(false);
-const editingFeedback = ref<SitterFeedback | null>(null);
-const photoFile = ref<File | null>(null);
-const previewUrl = ref("");
-const feedbackDetailsForm = reactive({ sittingDate: "", volunteerHours: 0 });
+const route = useRoute()
+const dogs = ref<Dog[]>([])
+const feedback = ref<SitterFeedback[]>([])
+const cards = ref<RaiserCard[]>([])
+const raisers = ref<RaiserProfileOption[]>([])
+const loading = ref(true)
+const saving = ref(false)
+const errorMessage = ref('')
+const successMessage = ref('')
+const editDialog = ref(false)
+const feedbackDetailsDialog = ref(false)
+const editingFeedback = ref<SitterFeedback | null>(null)
+const photoFile = ref<File | null>(null)
+const previewUrl = ref('')
+const feedbackDetailsForm = reactive({ sittingDate: '', volunteerHours: 0 })
 
 function emptyCard(): RaiserCardInput {
   return {
     raiser_user_id: null,
-    raisers_name: "",
-    dog_name: "",
-    date_label: "",
-    bio: "",
+    raisers_name: '',
+    dog_name: '',
+    date_label: '',
+    bio: '',
     instagram_url: null,
     facebook_url: null,
-    category: "current",
+    category: 'current',
     sort_order: 0,
     photo_path: null,
     published: true,
-  };
+  }
 }
 
-const cardForm = reactive<RaiserCardInput>(emptyCard());
+const cardForm = reactive<RaiserCardInput>(emptyCard())
 const dogId = computed(() => {
-  const value = route.params.dogId;
-  return typeof value === "string" ? value : "";
-});
-const currentDog = computed(() => dogs.value.find((dog) => dog.id === dogId.value) ?? null);
+  const value = route.params.dogId
+  return typeof value === 'string' ? value : ''
+})
+const currentDog = computed(() => dogs.value.find((dog) => dog.id === dogId.value) ?? null)
 const dogFeedback = computed(() =>
   feedback.value.filter((entry) => entry.dog_id === currentDog.value?.id),
-);
+)
 const dogCards = computed(() =>
   currentDog.value
     ? cards.value.filter(
         (card) => card.dog_name.trim().toLowerCase() === currentDog.value?.name.toLowerCase(),
       )
     : [],
-);
-const currentCard = computed(() => dogCards.value.find((card) => card.category === "current") ?? null);
-const isMaster = computed(() => authRole.value === "master");
-const canEditSittingDetails = computed(() =>
-  isMaster.value || (authRole.value === "raiser" && Boolean(currentDog.value)),
-);
-const canEditCard = computed(() => isMaster.value || Boolean(currentCard.value));
+)
+const currentCard = computed(
+  () => dogCards.value.find((card) => card.category === 'current') ?? null,
+)
+const isMaster = computed(() => authRole.value === 'master')
+const canEditSittingDetails = computed(
+  () => isMaster.value || (authRole.value === 'raiser' && Boolean(currentDog.value)),
+)
+const canEditCard = computed(() => isMaster.value || Boolean(currentCard.value))
 const roleDescription = computed(() =>
   isMaster.value
-    ? "Master access: view every dog’s sitting feedback, update sitting details, and manage its public card."
-    : "View feedback for your assigned dogs, adjust sitting details, and update public card details.",
-);
+    ? 'Master access: view every dog’s sitting feedback, update sitting details, and manage its public card.'
+    : 'View feedback for your assigned dogs, adjust sitting details, and update public card details.',
+)
 
 async function loadData() {
-  loading.value = true;
-  errorMessage.value = "";
+  loading.value = true
+  errorMessage.value = ''
   try {
-    const role = authRole.value;
-    const userId = authUser.value?.id;
-    if (!role || !userId) throw new Error("Sign in to view dog feedback.");
+    const role = authRole.value
+    const userId = authUser.value?.id
+    if (!role || !userId) throw new Error('Sign in to view dog feedback.')
     const [nextDogs, nextFeedback, nextCards, nextRaisers] = await Promise.all([
       listDogsForFeedback(role, userId),
       listSitterFeedback(dogId.value || undefined),
       listAllRaiserCards(),
-      role === "master" ? listRaiserProfiles() : Promise.resolve([]),
-    ]);
-    dogs.value = nextDogs;
-    feedback.value = nextFeedback;
-    cards.value = nextCards;
-    raisers.value = nextRaisers;
+      role === 'master' ? listRaiserProfiles() : Promise.resolve([]),
+    ])
+    dogs.value = nextDogs
+    feedback.value = nextFeedback
+    cards.value = nextCards
+    raisers.value = nextRaisers
     if (dogId.value && !nextDogs.some((dog) => dog.id === dogId.value)) {
-      errorMessage.value = "This dog is not available to your account.";
+      errorMessage.value = 'This dog is not available to your account.'
     }
   } catch (error) {
-    errorMessage.value =
-      error instanceof Error ? error.message : "Could not load dog feedback.";
+    errorMessage.value = error instanceof Error ? error.message : 'Could not load dog feedback.'
   } finally {
-    loading.value = false;
+    loading.value = false
   }
 }
 
 function openCardEditor() {
-  const card = currentCard.value;
-  if (!card && !isMaster.value) return;
-  Object.assign(cardForm, card ? {
-    raiser_user_id: card.raiser_user_id,
-    raisers_name: card.raisers_name,
-    dog_name: card.dog_name,
-    date_label: card.date_label,
-    bio: card.bio,
-    instagram_url: card.instagram_url,
-    facebook_url: card.facebook_url,
-    category: card.category,
-    sort_order: card.sort_order,
-    photo_path: card.photo_path,
-    published: card.published,
-  } : {
-    ...emptyCard(),
-    dog_name: currentDog.value?.name ?? "",
-  });
-  photoFile.value = null;
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
-  previewUrl.value = "";
-  errorMessage.value = "";
-  successMessage.value = "";
-  editDialog.value = true;
+  const card = currentCard.value
+  if (!card && !isMaster.value) return
+  Object.assign(
+    cardForm,
+    card
+      ? {
+          raiser_user_id: card.raiser_user_id,
+          raisers_name: card.raisers_name,
+          dog_name: card.dog_name,
+          date_label: card.date_label,
+          bio: card.bio,
+          instagram_url: card.instagram_url,
+          facebook_url: card.facebook_url,
+          category: card.category,
+          sort_order: card.sort_order,
+          photo_path: card.photo_path,
+          published: card.published,
+        }
+      : {
+          ...emptyCard(),
+          dog_name: currentDog.value?.name ?? '',
+        },
+  )
+  photoFile.value = null
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = ''
+  errorMessage.value = ''
+  successMessage.value = ''
+  editDialog.value = true
 }
 
 function handlePhotoChange(selection: File | File[] | null) {
-  const file = Array.isArray(selection) ? selection[0] ?? null : selection;
-  photoFile.value = file;
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
-  previewUrl.value = file ? URL.createObjectURL(file) : "";
+  const file = Array.isArray(selection) ? (selection[0] ?? null) : selection
+  photoFile.value = file
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = file ? URL.createObjectURL(file) : ''
 }
 
 async function saveCard() {
-  const card = currentCard.value;
-  if (!card && !isMaster.value) return;
-  errorMessage.value = "";
-  successMessage.value = "";
+  const card = currentCard.value
+  if (!card && !isMaster.value) return
+  errorMessage.value = ''
+  successMessage.value = ''
   if (!card && !cardForm.raiser_user_id) {
-    errorMessage.value = "Select a Raiser account for this dog’s card.";
-    return;
+    errorMessage.value = 'Select a Raiser account for this dog’s card.'
+    return
   }
   if (cardForm.bio.length > 600) {
-    errorMessage.value = "Keep the biography to 600 characters or fewer.";
-    return;
+    errorMessage.value = 'Keep the biography to 600 characters or fewer.'
+    return
   }
-  saving.value = true;
-  const oldPhotoPath = card?.photo_path ?? null;
-  let uploadedPhotoPath: string | null = null;
-  let cardSaved = false;
+  saving.value = true
+  const oldPhotoPath = card?.photo_path ?? null
+  let uploadedPhotoPath: string | null = null
+  let cardSaved = false
+  let photoCleanupWarning = ''
 
   try {
-    const photoPath = photoFile.value ? await uploadRaiserPhoto(photoFile.value) : cardForm.photo_path;
-    uploadedPhotoPath = photoFile.value ? photoPath : null;
+    const photoPath = photoFile.value
+      ? await uploadRaiserPhoto(photoFile.value)
+      : cardForm.photo_path
+    uploadedPhotoPath = photoFile.value ? photoPath : null
     const savedCard = await saveRaiserCard(
       {
         ...cardForm,
         dog_name: card?.dog_name ?? currentDog.value?.name ?? cardForm.dog_name,
-        category: card?.category ?? "current",
+        category: card?.category ?? 'current',
         instagram_url: cardForm.instagram_url?.trim() || null,
         facebook_url: cardForm.facebook_url?.trim() || null,
         photo_path: photoPath,
       },
       card?.id,
-    );
-    cardSaved = true;
-    await loadData();
-    editDialog.value = false;
-    successMessage.value = `${savedCard.dog_name}'s card was updated.`;
-
+    )
+    cardSaved = true
     if (uploadedPhotoPath && oldPhotoPath && oldPhotoPath !== uploadedPhotoPath) {
       try {
-        await deleteRaiserPhoto(oldPhotoPath);
+        await deleteRaiserPhoto(oldPhotoPath)
       } catch {
-        successMessage.value += " The previous photo could not be removed from storage.";
+        photoCleanupWarning = ' The previous photo could not be removed from storage.'
       }
     }
+    await loadData()
+    editDialog.value = false
+    successMessage.value = `${savedCard.dog_name}'s card was updated.${photoCleanupWarning}`
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not update this dog’s card.";
+    const message = error instanceof Error ? error.message : 'Could not update this dog’s card.'
     if (uploadedPhotoPath && !cardSaved) {
       try {
-        await deleteRaiserPhoto(uploadedPhotoPath);
+        await deleteRaiserPhoto(uploadedPhotoPath)
       } catch {
-        errorMessage.value = `${message} The uploaded photo could not be cleaned up from storage.`;
-        saving.value = false;
-        return;
+        errorMessage.value = `${message} The uploaded photo could not be cleaned up from storage.`
+        saving.value = false
+        return
       }
     }
-    errorMessage.value = message;
+    errorMessage.value = cardSaved ? `Card saved, but ${message}${photoCleanupWarning}` : message
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "America/Chicago",
-  }).format(new Date(`${value}T12:00:00`));
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'America/Chicago',
+  }).format(new Date(`${value}T12:00:00`))
 }
 
 function formatDoorwayBehavior(answers: string[]) {
-  const waited = answers.find((answer) => answer === "Yes" || answer === "No");
+  const waited = answers.find((answer) => answer === 'Yes' || answer === 'No')
   const bolted = answers.find(
-    (answer) =>
-      answer === "Yes, they bolted through" || answer === "No, they did not bolt through",
-  );
+    (answer) => answer === 'Yes, they bolted through' || answer === 'No, they did not bolt through',
+  )
   if (waited && bolted) {
-    return `Waited at doorways: ${waited}; Bolted through: ${bolted.startsWith("Yes") ? "Yes" : "No"}.`;
+    return `Waited at doorways: ${waited}; Bolted through: ${bolted.startsWith('Yes') ? 'Yes' : 'No'}.`
   }
-  return answers.join(", ");
+  return answers.join(', ')
 }
 
 function openFeedbackDetailsEditor(entry: SitterFeedback) {
-  if (!canEditSittingDetails.value) return;
-  editingFeedback.value = entry;
-  feedbackDetailsForm.sittingDate = entry.sitting_date;
-  feedbackDetailsForm.volunteerHours = entry.volunteer_hours;
-  errorMessage.value = "";
-  successMessage.value = "";
-  feedbackDetailsDialog.value = true;
+  if (!canEditSittingDetails.value) return
+  editingFeedback.value = entry
+  feedbackDetailsForm.sittingDate = entry.sitting_date
+  feedbackDetailsForm.volunteerHours = entry.volunteer_hours
+  errorMessage.value = ''
+  successMessage.value = ''
+  feedbackDetailsDialog.value = true
 }
 
 async function saveFeedbackDetails() {
-  if (!canEditSittingDetails.value || !editingFeedback.value) return;
-  errorMessage.value = "";
-  successMessage.value = "";
+  if (!canEditSittingDetails.value || !editingFeedback.value) return
+  errorMessage.value = ''
+  successMessage.value = ''
   if (!feedbackDetailsForm.sittingDate) {
-    errorMessage.value = "Choose the sitting start date.";
-    return;
+    errorMessage.value = 'Choose the sitting start date.'
+    return
   }
   if (
     !Number.isFinite(feedbackDetailsForm.volunteerHours) ||
     feedbackDetailsForm.volunteerHours <= 0 ||
     feedbackDetailsForm.volunteerHours > 504
   ) {
-    errorMessage.value = "Enter sitting hours greater than 0 and no more than 504.";
-    return;
+    errorMessage.value = 'Enter sitting hours greater than 0 and no more than 504.'
+    return
   }
 
-  saving.value = true;
+  saving.value = true
   try {
     await updateSitterFeedbackSittingDetails({
       feedbackId: editingFeedback.value.id,
       sittingDate: feedbackDetailsForm.sittingDate,
       volunteerHours: feedbackDetailsForm.volunteerHours,
-    });
-    editingFeedback.value.sitting_date = feedbackDetailsForm.sittingDate;
-    editingFeedback.value.volunteer_hours = feedbackDetailsForm.volunteerHours;
-    feedback.value.sort((a, b) =>
-      b.sitting_date.localeCompare(a.sitting_date) ||
-      b.submitted_at.localeCompare(a.submitted_at),
-    );
-    feedbackDetailsDialog.value = false;
-    successMessage.value = "Sitting date and hours updated.";
+    })
+    editingFeedback.value.sitting_date = feedbackDetailsForm.sittingDate
+    editingFeedback.value.volunteer_hours = feedbackDetailsForm.volunteerHours
+    feedback.value.sort(
+      (a, b) =>
+        b.sitting_date.localeCompare(a.sitting_date) ||
+        b.submitted_at.localeCompare(a.submitted_at),
+    )
+    feedbackDetailsDialog.value = false
+    successMessage.value = 'Sitting date and hours updated.'
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : "Could not update sitting details.";
+      error instanceof Error ? error.message : 'Could not update sitting details.'
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
-watch(dogId, () => {
-  void loadData();
-}, { immediate: true });
+watch(
+  dogId,
+  () => {
+    void loadData()
+  },
+  { immediate: true },
+)
 
 onUnmounted(() => {
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
-});
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+})
 </script>
 
 <template>
@@ -286,7 +295,7 @@ onUnmounted(() => {
       <header class="page-header">
         <div>
           <p class="eyebrow">Collar Scholars · Dog records</p>
-          <h1>{{ currentDog?.name || "Dogs & sitter feedback" }}</h1>
+          <h1>{{ currentDog?.name || 'Dogs & sitter feedback' }}</h1>
           <p>{{ roleDescription }}</p>
         </div>
         <v-btn v-if="currentDog" :to="{ name: 'dog-feedback' }" variant="outlined" rounded="pill">
@@ -303,9 +312,7 @@ onUnmounted(() => {
 
       <div v-if="loading" class="empty-state">Loading dog records…</div>
       <template v-else-if="!dogId">
-        <div v-if="!dogs.length" class="empty-state">
-          No dogs are assigned to your account.
-        </div>
+        <div v-if="!dogs.length" class="empty-state">No dogs are assigned to your account.</div>
         <div v-else class="dog-grid">
           <v-card
             v-for="dog in dogs"
@@ -315,7 +322,7 @@ onUnmounted(() => {
             variant="flat"
           >
             <div class="dog-card-copy">
-              <span class="eyebrow">{{ dog.active ? "Active dog" : "Archived dog" }}</span>
+              <span class="eyebrow">{{ dog.active ? 'Active dog' : 'Archived dog' }}</span>
               <h2>{{ dog.name }}</h2>
               <p>
                 {{ feedback.filter((entry) => entry.dog_id === dog.id).length }}
@@ -339,7 +346,7 @@ onUnmounted(() => {
             <div class="profile-copy">
               <div class="profile-title">
                 <div>
-                  <p class="eyebrow">{{ currentCard?.date_label || "Dog profile" }}</p>
+                  <p class="eyebrow">{{ currentCard?.date_label || 'Dog profile' }}</p>
                   <h2>{{ currentCard?.raisers_name || currentDog.name }}</h2>
                 </div>
                 <v-btn
@@ -349,14 +356,12 @@ onUnmounted(() => {
                   prepend-icon="mdi-pencil"
                   @click="openCardEditor"
                 >
-                  {{ currentCard ? "Edit card" : "Create card" }}
+                  {{ currentCard ? 'Edit card' : 'Create card' }}
                 </v-btn>
               </div>
               <p v-if="currentCard?.bio">{{ currentCard.bio }}</p>
               <p v-else class="muted-copy">No public profile details have been added yet.</p>
-              <p class="muted-copy">
-                {{ dogFeedback.length }} sitter feedback form(s)
-              </p>
+              <p class="muted-copy">{{ dogFeedback.length }} sitter feedback form(s)</p>
             </div>
           </v-card>
         </section>
@@ -376,7 +381,10 @@ onUnmounted(() => {
               <v-expansion-panel-title>
                 <div class="feedback-heading">
                   <strong>{{ entry.sitter_name }}</strong>
-                  <span>{{ formatDate(entry.sitting_date) }} · {{ entry.volunteer_hours }} volunteer hours</span>
+                  <span
+                    >{{ formatDate(entry.sitting_date) }} · {{ entry.volunteer_hours }} volunteer
+                    hours</span
+                  >
                 </div>
               </v-expansion-panel-title>
               <v-expansion-panel-text>
@@ -390,17 +398,50 @@ onUnmounted(() => {
                   </v-btn>
                 </div>
                 <dl class="answer-list">
-                  <div><dt>Adjustment in the first few hours and over time</dt><dd>{{ entry.adjustment_notes }}</dd></div>
-                  <div><dt>Children and other pets</dt><dd>{{ entry.children_pets_notes }}</dd></div>
-                  <div><dt>Grooming</dt><dd>{{ entry.grooming_notes }}</dd></div>
-                  <div><dt>Greetings with people and other dogs</dt><dd>{{ entry.greeting_notes }}</dd></div>
-                  <div><dt>Confidence in public</dt><dd>{{ entry.public_confidence_notes }}</dd></div>
-                  <div><dt>Doorway behavior</dt><dd>{{ formatDoorwayBehavior(entry.doorway_behavior) }}</dd></div>
-                  <div><dt>Beds and furniture</dt><dd>{{ entry.furniture_notes }}</dd></div>
-                  <div><dt>Bathroom trips and accidents</dt><dd>{{ entry.bathroom_notes }}</dd></div>
-                  <div><dt>Biggest issue</dt><dd>{{ entry.biggest_issue }}</dd></div>
-                  <div><dt>Overall behavior at home and in public</dt><dd>{{ entry.overall_behavior }}</dd></div>
-                  <div><dt>Additional comments</dt><dd>{{ entry.additional_comments }}</dd></div>
+                  <div>
+                    <dt>Adjustment in the first few hours and over time</dt>
+                    <dd>{{ entry.adjustment_notes }}</dd>
+                  </div>
+                  <div>
+                    <dt>Children and other pets</dt>
+                    <dd>{{ entry.children_pets_notes }}</dd>
+                  </div>
+                  <div>
+                    <dt>Grooming</dt>
+                    <dd>{{ entry.grooming_notes }}</dd>
+                  </div>
+                  <div>
+                    <dt>Greetings with people and other dogs</dt>
+                    <dd>{{ entry.greeting_notes }}</dd>
+                  </div>
+                  <div>
+                    <dt>Confidence in public</dt>
+                    <dd>{{ entry.public_confidence_notes }}</dd>
+                  </div>
+                  <div>
+                    <dt>Doorway behavior</dt>
+                    <dd>{{ formatDoorwayBehavior(entry.doorway_behavior) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Beds and furniture</dt>
+                    <dd>{{ entry.furniture_notes }}</dd>
+                  </div>
+                  <div>
+                    <dt>Bathroom trips and accidents</dt>
+                    <dd>{{ entry.bathroom_notes }}</dd>
+                  </div>
+                  <div>
+                    <dt>Biggest issue</dt>
+                    <dd>{{ entry.biggest_issue }}</dd>
+                  </div>
+                  <div>
+                    <dt>Overall behavior at home and in public</dt>
+                    <dd>{{ entry.overall_behavior }}</dd>
+                  </div>
+                  <div>
+                    <dt>Additional comments</dt>
+                    <dd>{{ entry.additional_comments }}</dd>
+                  </div>
                 </dl>
               </v-expansion-panel-text>
             </v-expansion-panel>
@@ -412,7 +453,9 @@ onUnmounted(() => {
     <v-dialog v-model="editDialog" max-width="720">
       <v-card class="edit-card">
         <v-card-title>
-          {{ currentCard ? `Edit ${currentDog?.name}’s card` : `Create ${currentDog?.name}’s card` }}
+          {{
+            currentCard ? `Edit ${currentDog?.name}’s card` : `Create ${currentDog?.name}’s card`
+          }}
         </v-card-title>
         <v-card-text>
           <v-text-field
@@ -426,10 +469,12 @@ onUnmounted(() => {
             v-if="!currentCard && isMaster"
             v-model="cardForm.raiser_user_id"
             label="Raiser account (required)"
-            :items="raisers.map((raiser) => ({
-              title: raiser.display_name || raiser.email,
-              value: raiser.user_id,
-            }))"
+            :items="
+              raisers.map((raiser) => ({
+                title: raiser.display_name || raiser.email,
+                value: raiser.user_id,
+              }))
+            "
             hint="Choose an account currently assigned the Raiser role."
             persistent-hint
             required

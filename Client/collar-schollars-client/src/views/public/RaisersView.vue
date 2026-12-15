@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import RaiserCard from "@/components/raisers/RaiserCard.vue";
+import PublicPageActions from "@/components/common/PublicPageActions.vue";
+import { usePublicPageContent } from "@/composables/usePublicPageContent";
 import { listPublicRaiserCards } from "@/services/raiserCards";
 import type { RaiserCard as RaiserCardType } from "@/types/app";
 import { isSupabaseConfigured } from "@/lib/supabase";
 
+const { content, errorMessage: contentError } = usePublicPageContent("raisers");
 const cards = ref<RaiserCardType[]>([]);
 const loading = ref(true);
 const errorMessage = ref("");
@@ -32,28 +35,16 @@ onMounted(() => {
   <div>
     <v-container fluid class="intro-bg py-16 text-center">
       <v-container max-width="900">
-        <p class="eyebrow">Good dogs, great people</p>
-        <h1 class="text-h2 font-weight-black mb-6">Our Raisers</h1>
+        <p class="eyebrow">{{ content.eyebrow }}</p>
+        <h1 class="text-h2 font-weight-black mb-6">{{ content.title }}</h1>
         <p class="text-h6 line-height-relaxed mb-8">
-          Puppy Raisers are the heart of Collar Scholars, playing a pivotal role in shaping
-          future service dogs in partnership with Canine Companions. They welcome a puppy
-          into their lives, build foundational skills, and help each dog grow into a
-          confident companion ready for professional training.
+          {{ content.description }}
         </p>
-        <div class="d-flex justify-center flex-wrap gap-4">
-          <v-btn
-            href="https://docs.google.com/document/d/e/2PACX-1vTIiqVCmZ7e9D9r7-KlI8I1TuUf_AbeOPQnsMxrBPCDt8ZOI84R887PofgisEgeC4I4CDIqrOR1dYQn/pub"
-            target="_blank"
-            rel="noopener noreferrer"
-            size="large"
-            class="raiser-cta raiser-apply-btn"
-          >
-            Become a raiser
-          </v-btn>
-          <v-btn to="/support" size="large" class="raiser-cta raiser-support-btn">
-            Support our raisers
-          </v-btn>
-        </div>
+        <PublicPageActions :buttons="content.mainButtons" />
+        <v-alert v-if="contentError" type="warning" variant="tonal" class="mt-6">
+          The latest page content could not be loaded. Showing the saved default content.
+          {{ contentError }}
+        </v-alert>
       </v-container>
     </v-container>
 
@@ -123,33 +114,6 @@ onMounted(() => {
 
 .line-height-relaxed {
   line-height: 1.75;
-}
-
-.gap-4 {
-  gap: 16px;
-}
-
-.raiser-cta {
-  min-height: 50px;
-  padding: 0 24px;
-  border-radius: 999px;
-  font-weight: 700;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.raiser-apply-btn {
-  color: var(--color-heading) !important;
-  background: var(--color-cta) !important;
-}
-
-.raiser-apply-btn:hover {
-  background: var(--color-cta-hover) !important;
-}
-
-.raiser-support-btn {
-  color: #fff !important;
-  background: var(--color-accent) !important;
 }
 
 .raisers-list {

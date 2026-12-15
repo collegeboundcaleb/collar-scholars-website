@@ -1,89 +1,84 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { authProfile, authRole } from "@/lib/auth";
-import { requireSupabase } from "@/lib/supabase";
-import UsPhoneField from "@/components/common/UsPhoneField.vue";
-import { formatUsPhone, isValidUsPhone } from "@/lib/usPhone";
-import { listPortalLinks, listPortalSections } from "@/services/portalResources";
-import type { PortalLink, PortalSection } from "@/types/app";
+import { computed, onMounted, ref } from 'vue'
+import { authProfile, authRole } from '@/lib/auth'
+import { requireSupabase } from '@/lib/supabase'
+import UsPhoneField from '@/components/common/UsPhoneField.vue'
+import { formatUsPhone, isValidUsPhone } from '@/lib/usPhone'
+import { listPortalLinks, listPortalSections } from '@/services/portalResources'
+import type { PortalLink, PortalSection } from '@/types/app'
 
-const sections = ref<PortalSection[]>([]);
-const links = ref<PortalLink[]>([]);
-const loading = ref(true);
-const savingPhone = ref(false);
-const errorMessage = ref("");
-const phone = ref("");
-const phoneError = ref("");
-const phoneNotice = ref("");
+const sections = ref<PortalSection[]>([])
+const links = ref<PortalLink[]>([])
+const loading = ref(true)
+const savingPhone = ref(false)
+const errorMessage = ref('')
+const phone = ref('')
+const phoneError = ref('')
+const phoneNotice = ref('')
 const roleLabel = computed(() => {
   const labels = {
-    master: "Master",
-    raiser: "Raiser",
-    sitter: "Sitter",
-    member: "Member",
-  };
-  return authRole.value ? labels[authRole.value] : "Member";
-});
-const sitterRoles = ["master", "raiser", "sitter"];
+    master: 'Master',
+    raiser: 'Raiser',
+    sitter: 'Sitter',
+    member: 'Member',
+  }
+  return authRole.value ? labels[authRole.value] : 'Member'
+})
+const sitterRoles = ['master', 'raiser', 'sitter']
 
 function linksFor(sectionId: string) {
-  return links.value.filter((link) => link.section_id === sectionId);
+  return links.value.filter((link) => link.section_id === sectionId)
 }
 
 async function loadResources() {
-  loading.value = true;
-  errorMessage.value = "";
+  loading.value = true
+  errorMessage.value = ''
   try {
-    sections.value = await listPortalSections();
-    links.value = await listPortalLinks(sections.value.map((section) => section.id));
+    sections.value = await listPortalSections()
+    links.value = await listPortalLinks(sections.value.map((section) => section.id))
   } catch (error) {
-    errorMessage.value =
-      error instanceof Error ? error.message : "Could not load member resources.";
+    errorMessage.value = error instanceof Error ? error.message : 'Could not load member resources.'
   } finally {
-    loading.value = false;
+    loading.value = false
   }
 }
 
 async function loadPhone() {
-  phoneError.value = "";
+  phoneError.value = ''
   try {
-    const { data, error } = await requireSupabase().rpc("get_my_profile_phone");
-    if (error) throw error;
-    phone.value = formatUsPhone(data ?? "");
+    const { data, error } = await requireSupabase().rpc('get_my_profile_phone')
+    if (error) throw error
+    phone.value = formatUsPhone(data ?? '')
   } catch (error) {
-    phoneError.value =
-      error instanceof Error ? error.message : "Could not load your phone number.";
+    phoneError.value = error instanceof Error ? error.message : 'Could not load your phone number.'
   }
 }
 
 async function savePhone() {
-  phoneError.value = "";
-  phoneNotice.value = "";
+  phoneError.value = ''
+  phoneNotice.value = ''
   if (phone.value && !isValidUsPhone(phone.value)) {
-    phoneError.value = "Enter a 10-digit U.S. phone number in the displayed format.";
-    return;
+    phoneError.value = 'Enter a 10-digit U.S. phone number in the displayed format.'
+    return
   }
-  savingPhone.value = true;
+  savingPhone.value = true
   try {
-    const { error } = await requireSupabase().rpc("set_my_profile_phone", {
+    const { error } = await requireSupabase().rpc('set_my_profile_phone', {
       p_phone: phone.value.trim(),
-    });
-    if (error) throw error;
-    phoneNotice.value = phone.value.trim()
-      ? "Phone number saved."
-      : "Phone number cleared.";
+    })
+    if (error) throw error
+    phoneNotice.value = phone.value.trim() ? 'Phone number saved.' : 'Phone number cleared.'
   } catch (error) {
-    phoneError.value =
-      error instanceof Error ? error.message : "Could not save your phone number.";
+    phoneError.value = error instanceof Error ? error.message : 'Could not save your phone number.'
   } finally {
-    savingPhone.value = false;
+    savingPhone.value = false
   }
 }
 
 onMounted(() => {
-  void loadResources();
-  void loadPhone();
-});
+  void loadResources()
+  void loadPhone()
+})
 </script>
 
 <template>
@@ -91,10 +86,8 @@ onMounted(() => {
     <v-container class="portal-hero py-12 py-md-16" max-width="1200">
       <div class="hero-copy">
         <p class="eyebrow">Collar Scholars · Member Portal</p>
-        <h1>Welcome{{ authProfile?.display_name ? `, ${authProfile.display_name}` : "" }}</h1>
-        <p>
-          Your home for club resources, Canine Companions guidance, and member tools.
-        </p>
+        <h1>Welcome{{ authProfile?.display_name ? `, ${authProfile.display_name}` : '' }}</h1>
+        <p>Your home for club resources, Canine Companions guidance, and member tools.</p>
         <div class="hero-actions">
           <v-btn
             v-if="sitterRoles.includes(authRole ?? '')"
@@ -106,41 +99,7 @@ onMounted(() => {
             Open Sitter Sheet
           </v-btn>
           <v-btn
-            v-if="authRole === 'master'"
-            to="/portal/manage"
-            variant="outlined"
-            size="large"
-            prepend-icon="mdi-pencil"
-          >
-            Manage Portal Content
-          </v-btn>
-          <v-btn
-            v-if="authRole === 'master'"
-            to="/officer"
-            color="secondary"
-            size="large"
-            prepend-icon="mdi-dog"
-          >
-            Create or edit raiser cards
-          </v-btn>
-          <v-btn
-            v-if="authRole === 'master'"
-            :to="{ name: 'officer', query: { tab: 'members' } }"
-            variant="text"
-            prepend-icon="mdi-account-group"
-          >
-            Manage member roles
-          </v-btn>
-          <v-btn
-            v-if="authRole === 'master'"
-            :to="{ name: 'officer', query: { tab: 'dogs' } }"
-            variant="text"
-            prepend-icon="mdi-dog-side"
-          >
-            Manage dogs &amp; Raisers
-          </v-btn>
-          <v-btn
-            v-if="authRole === 'master' || authRole === 'raiser'"
+            v-if="authRole === 'raiser'"
             :to="{ name: 'dog-feedback' }"
             variant="outlined"
             prepend-icon="mdi-clipboard-text"
@@ -152,6 +111,96 @@ onMounted(() => {
       <div class="member-badge">
         <v-icon icon="mdi-paw" size="22" />
         <span>{{ roleLabel }} access</span>
+      </div>
+    </v-container>
+
+    <v-container v-if="authRole === 'master'" class="master-tools-container pb-8" max-width="1200">
+      <div class="master-tools-heading">
+        <div>
+          <p class="eyebrow">Master workspace</p>
+          <h2>Management tools</h2>
+          <p>Choose an area to manage. These controls are only visible to Master accounts.</p>
+        </div>
+      </div>
+
+      <div class="master-tools-grid">
+        <v-card class="tool-card" variant="flat">
+          <div class="tool-card-heading">
+            <span class="tool-icon"><v-icon icon="mdi-web" /></span>
+            <div>
+              <h3>Website content</h3>
+              <p>Update public pages and member resources.</p>
+            </div>
+          </div>
+          <div class="tool-actions">
+            <v-btn to="/portal/manage-public" variant="outlined" prepend-icon="mdi-web">
+              Manage Public Pages
+            </v-btn>
+            <v-btn to="/portal/manage" variant="outlined" prepend-icon="mdi-pencil">
+              Manage Portal Content
+            </v-btn>
+          </div>
+        </v-card>
+
+        <v-card class="tool-card" variant="flat">
+          <div class="tool-card-heading">
+            <span class="tool-icon"><v-icon icon="mdi-account-group" /></span>
+            <div>
+              <h3>Member roles</h3>
+              <p>Set access for verified club accounts.</p>
+            </div>
+          </div>
+          <div class="tool-actions">
+            <v-btn
+              :to="{ name: 'officer', query: { tab: 'members' } }"
+              variant="outlined"
+              prepend-icon="mdi-account-cog"
+            >
+              Manage member roles
+            </v-btn>
+          </div>
+        </v-card>
+
+        <v-card class="tool-card" variant="flat">
+          <div class="tool-card-heading">
+            <span class="tool-icon"><v-icon icon="mdi-dog-side" /></span>
+            <div>
+              <h3>Dogs &amp; Raisers</h3>
+              <p>Manage dog assignments and public Raiser cards.</p>
+            </div>
+          </div>
+          <div class="tool-actions">
+            <v-btn to="/officer" variant="outlined" prepend-icon="mdi-card-account-details">
+              Manage Raiser cards
+            </v-btn>
+            <v-btn
+              :to="{ name: 'officer', query: { tab: 'dogs' } }"
+              variant="outlined"
+              prepend-icon="mdi-dog-side"
+            >
+              Manage dogs &amp; Raisers
+            </v-btn>
+          </div>
+        </v-card>
+
+        <v-card class="tool-card" variant="flat">
+          <div class="tool-card-heading">
+            <span class="tool-icon"><v-icon icon="mdi-clipboard-check-outline" /></span>
+            <div>
+              <h3>Sitting oversight</h3>
+              <p>Review completed sittings and sitter feedback.</p>
+            </div>
+          </div>
+          <div class="tool-actions">
+            <v-btn
+              :to="{ name: 'dog-feedback' }"
+              variant="outlined"
+              prepend-icon="mdi-clipboard-text"
+            >
+              Dogs &amp; sitter feedback
+            </v-btn>
+          </div>
+        </v-card>
       </div>
     </v-container>
 
@@ -170,9 +219,7 @@ onMounted(() => {
             label="Phone number (optional)"
             hint="Enter 10 digits. This number is only shared after a sitting is accepted."
           />
-          <v-btn type="submit" color="primary" :loading="savingPhone">
-            Save phone
-          </v-btn>
+          <v-btn type="submit" color="primary" :loading="savingPhone"> Save phone </v-btn>
         </form>
         <v-alert v-if="phoneError" type="error" variant="tonal" density="compact">
           {{ phoneError }}
@@ -225,7 +272,7 @@ onMounted(() => {
 
 .portal-hero {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 24px;
 }
@@ -288,8 +335,88 @@ h1 {
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 16px;
   margin-top: 24px;
+}
+
+.master-tools-container {
+  padding-top: 0;
+}
+
+.master-tools-heading {
+  margin-bottom: 18px;
+}
+
+.master-tools-heading h2 {
+  color: var(--color-heading);
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+
+.master-tools-heading p:not(.eyebrow) {
+  margin-top: 6px;
+  color: var(--color-muted);
+  line-height: 1.6;
+}
+
+.master-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.tool-card {
+  display: grid;
+  align-content: start;
+  gap: 22px;
+  padding: clamp(20px, 3vw, 28px);
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: var(--color-shadow);
+}
+
+.tool-card-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.tool-card-heading h3 {
+  color: var(--color-heading);
+  font-size: 1.12rem;
+  font-weight: 750;
+}
+
+.tool-card-heading p {
+  margin-top: 4px;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
+.tool-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 13px;
+  color: var(--color-accent);
+  background: var(--color-background-mute);
+}
+
+.tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tool-actions :deep(.v-btn) {
+  min-height: 42px;
+  color: var(--color-heading);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .member-badge {
@@ -363,7 +490,7 @@ h1 {
 
 .section-summary {
   margin-top: 10px;
-  color: var(--color-accent-2);
+  color: var(--color-accent);
   font-weight: 650;
   line-height: 1.55;
 }
@@ -410,6 +537,10 @@ h1 {
   }
 
   .resource-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .master-tools-grid {
     grid-template-columns: 1fr;
   }
 

@@ -1,159 +1,159 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { authUser, refreshProfile } from "@/lib/auth";
-import { requireSupabase } from "@/lib/supabase";
-import type { AppRole, Profile, RaiserCard } from "@/types/app";
+import { onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { authUser, refreshProfile } from '@/lib/auth'
+import { requireSupabase } from '@/lib/supabase'
+import type { AppRole, Profile, RaiserCard } from '@/types/app'
 import {
   deleteRaiserPhoto,
   listAllRaiserCards,
   saveRaiserCard,
   uploadRaiserPhoto,
   type RaiserCardInput,
-} from "@/services/raiserCards";
-import { listManagedDogs, saveManagedDog } from "@/services/dogs";
+} from '@/services/raiserCards'
+import { listManagedDogs, saveManagedDog } from '@/services/dogs'
 import {
   downloadDogSitterSheet,
   listDogSitterSheetIds,
   uploadDogSitterSheet,
-} from "@/services/sitterSheets";
+} from '@/services/sitterSheets'
 
-type OfficerTab = "cards" | "members" | "dogs";
-const route = useRoute();
+type OfficerTab = 'cards' | 'members' | 'dogs'
+const route = useRoute()
 const tab = ref<OfficerTab>(
-  route.query.tab === "dogs" ? "dogs" : route.query.tab === "members" ? "members" : "cards",
-);
-const router = useRouter();
-const cards = ref<RaiserCard[]>([]);
-const profiles = ref<Profile[]>([]);
-const managedDogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([]);
-const dogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([]);
-const roleChanges = reactive<Record<string, AppRole>>({});
-const loading = ref(false);
-const saving = ref(false);
-const errorMessage = ref("");
-const successMessage = ref("");
-const photoFile = ref<File | null>(null);
-const previewUrl = ref("");
-const editingCardId = ref<string | null>(null);
-const sitterSheetDogIds = ref(new Set<string>());
-const sitterSheetFiles = reactive<Record<string, File | null>>({});
-const uploadingSitterSheetDogId = ref<string | null>(null);
-const downloadingSitterSheetDogId = ref<string | null>(null);
-const sitterSheetError = ref("");
-const sitterSheetNotice = ref("");
+  route.query.tab === 'dogs' ? 'dogs' : route.query.tab === 'members' ? 'members' : 'cards',
+)
+const router = useRouter()
+const cards = ref<RaiserCard[]>([])
+const profiles = ref<Profile[]>([])
+const managedDogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([])
+const dogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([])
+const roleChanges = reactive<Record<string, AppRole>>({})
+const loading = ref(false)
+const saving = ref(false)
+const errorMessage = ref('')
+const successMessage = ref('')
+const photoFile = ref<File | null>(null)
+const previewUrl = ref('')
+const editingCardId = ref<string | null>(null)
+const sitterSheetDogIds = ref(new Set<string>())
+const sitterSheetFiles = reactive<Record<string, File | null>>({})
+const uploadingSitterSheetDogId = ref<string | null>(null)
+const downloadingSitterSheetDogId = ref<string | null>(null)
+const sitterSheetError = ref('')
+const sitterSheetNotice = ref('')
 const dogForm = reactive({
   id: null as string | null,
-  name: "",
+  name: '',
   active: true,
   raiser_user_ids: [] as string[],
-});
+})
 
 function emptyCard(): RaiserCardInput {
   return {
     raiser_user_id: null,
-    raisers_name: "",
-    dog_name: "",
-    date_label: "",
-    bio: "",
+    raisers_name: '',
+    dog_name: '',
+    date_label: '',
+    bio: '',
     instagram_url: null,
     facebook_url: null,
-    category: "current",
+    category: 'current',
     sort_order: 10,
     photo_path: null,
     published: true,
-  };
+  }
 }
 
-const cardForm = reactive<RaiserCardInput>(emptyCard());
+const cardForm = reactive<RaiserCardInput>(emptyCard())
 
 async function loadCards() {
-  cards.value = await listAllRaiserCards();
+  cards.value = await listAllRaiserCards()
 }
 
 async function loadProfiles() {
   const { data, error } = await requireSupabase()
-    .from("profiles")
-    .select("user_id,email,display_name,role")
-    .order("created_at");
-  if (error) throw error;
+    .from('profiles')
+    .select('user_id,email,display_name,role')
+    .order('created_at')
+  if (error) throw error
 
-  profiles.value = data as Profile[];
+  profiles.value = data as Profile[]
   for (const profile of profiles.value) {
-    roleChanges[profile.user_id] = profile.role;
+    roleChanges[profile.user_id] = profile.role
   }
 }
 
 async function loadDogs() {
-  const nextDogs = await listManagedDogs();
-  dogs.value = nextDogs;
-  managedDogs.value = nextDogs;
-  sitterSheetError.value = "";
-  sitterSheetDogIds.value = new Set();
+  const nextDogs = await listManagedDogs()
+  dogs.value = nextDogs
+  managedDogs.value = nextDogs
+  sitterSheetError.value = ''
+  sitterSheetDogIds.value = new Set()
   try {
-    sitterSheetDogIds.value = await listDogSitterSheetIds(nextDogs.map((dog) => dog.id));
+    sitterSheetDogIds.value = await listDogSitterSheetIds(nextDogs.map((dog) => dog.id))
   } catch (error) {
     sitterSheetError.value =
-      error instanceof Error ? error.message : "Could not load sitter sheet files.";
+      error instanceof Error ? error.message : 'Could not load sitter sheet files.'
   }
 }
 
 async function uploadSitterSheet(dog: (typeof dogs.value)[number]) {
-  const file = sitterSheetFiles[dog.id];
-  if (!file) return;
+  const file = sitterSheetFiles[dog.id]
+  if (!file) return
 
-  sitterSheetError.value = "";
-  sitterSheetNotice.value = "";
-  uploadingSitterSheetDogId.value = dog.id;
+  sitterSheetError.value = ''
+  sitterSheetNotice.value = ''
+  uploadingSitterSheetDogId.value = dog.id
   try {
-    await uploadDogSitterSheet(dog.id, file);
-    sitterSheetDogIds.value = new Set([...sitterSheetDogIds.value, dog.id]);
-    sitterSheetFiles[dog.id] = null;
-    sitterSheetNotice.value = `${dog.name}'s sitter sheet was uploaded. The previous sheet has been replaced.`;
+    await uploadDogSitterSheet(dog.id, file)
+    sitterSheetDogIds.value = new Set([...sitterSheetDogIds.value, dog.id])
+    sitterSheetFiles[dog.id] = null
+    sitterSheetNotice.value = `${dog.name}'s sitter sheet was uploaded. The previous sheet has been replaced.`
   } catch (error) {
     sitterSheetError.value =
-      error instanceof Error ? error.message : `Could not upload ${dog.name}'s sitter sheet.`;
+      error instanceof Error ? error.message : `Could not upload ${dog.name}'s sitter sheet.`
   } finally {
-    uploadingSitterSheetDogId.value = null;
+    uploadingSitterSheetDogId.value = null
   }
 }
 
 async function downloadSitterSheet(dog: (typeof dogs.value)[number]) {
-  sitterSheetError.value = "";
-  downloadingSitterSheetDogId.value = dog.id;
+  sitterSheetError.value = ''
+  downloadingSitterSheetDogId.value = dog.id
   try {
-    const file = await downloadDogSitterSheet(dog.id);
-    const url = URL.createObjectURL(file);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${dog.name} sitter sheet.pdf`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const file = await downloadDogSitterSheet(dog.id)
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${dog.name} sitter sheet.pdf`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   } catch (error) {
     sitterSheetError.value =
-      error instanceof Error ? error.message : `Could not download ${dog.name}'s sitter sheet.`;
+      error instanceof Error ? error.message : `Could not download ${dog.name}'s sitter sheet.`
   } finally {
-    downloadingSitterSheetDogId.value = null;
+    downloadingSitterSheetDogId.value = null
   }
 }
 
 async function loadDashboard() {
-  loading.value = true;
-  errorMessage.value = "";
+  loading.value = true
+  errorMessage.value = ''
   try {
-    await Promise.all([loadCards(), loadProfiles(), loadDogs()]);
+    await Promise.all([loadCards(), loadProfiles(), loadDogs()])
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : "Could not load the officer dashboard.";
+      error instanceof Error ? error.message : 'Could not load the officer dashboard.'
   } finally {
-    loading.value = false;
+    loading.value = false
   }
 }
 
 function resetDogForm() {
-  Object.assign(dogForm, { id: null, name: "", active: true, raiser_user_ids: [] });
+  Object.assign(dogForm, { id: null, name: '', active: true, raiser_user_ids: [] })
 }
 
 function editDog(dog: (typeof dogs.value)[number]) {
@@ -162,46 +162,46 @@ function editDog(dog: (typeof dogs.value)[number]) {
     name: dog.name,
     active: dog.active,
     raiser_user_ids: [...dog.raiser_user_ids],
-  });
-  tab.value = "dogs";
+  })
+  tab.value = 'dogs'
 }
 
 async function saveDog() {
-  errorMessage.value = "";
-  successMessage.value = "";
+  errorMessage.value = ''
+  successMessage.value = ''
   if (!dogForm.name.trim()) {
-    errorMessage.value = "Enter the dog's name.";
-    return;
+    errorMessage.value = "Enter the dog's name."
+    return
   }
   if (dogForm.active && dogForm.raiser_user_ids.length === 0) {
-    errorMessage.value = "Assign at least one Raiser before activating this dog.";
-    return;
+    errorMessage.value = 'Assign at least one Raiser before activating this dog.'
+    return
   }
 
-  saving.value = true;
+  saving.value = true
   try {
     await saveManagedDog({
       id: dogForm.id,
       name: dogForm.name,
       active: dogForm.active,
       raiserUserIds: dogForm.raiser_user_ids,
-    });
-    successMessage.value = `${dogForm.name.trim()} saved with ${dogForm.raiser_user_ids.length} assigned Raiser(s).`;
-    resetDogForm();
-    await loadDogs();
+    })
+    successMessage.value = `${dogForm.name.trim()} saved with ${dogForm.raiser_user_ids.length} assigned Raiser(s).`
+    resetDogForm()
+    await loadDogs()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Could not save this dog.";
+    errorMessage.value = error instanceof Error ? error.message : 'Could not save this dog.'
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 function resetForm() {
-  Object.assign(cardForm, emptyCard());
-  editingCardId.value = null;
-  photoFile.value = null;
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
-  previewUrl.value = "";
+  Object.assign(cardForm, emptyCard())
+  editingCardId.value = null
+  photoFile.value = null
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = ''
 }
 
 function editCard(card: RaiserCard) {
@@ -217,142 +217,146 @@ function editCard(card: RaiserCard) {
     sort_order: card.sort_order,
     photo_path: card.photo_path,
     published: card.published,
-  });
-  editingCardId.value = card.id;
-  photoFile.value = null;
-  previewUrl.value = "";
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  })
+  editingCardId.value = card.id
+  photoFile.value = null
+  previewUrl.value = ''
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 function handlePhotoChange(selection: File | File[] | null) {
-  const file = Array.isArray(selection) ? selection[0] ?? null : selection;
-  photoFile.value = file;
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
-  previewUrl.value = file ? URL.createObjectURL(file) : "";
+  const file = Array.isArray(selection) ? (selection[0] ?? null) : selection
+  photoFile.value = file
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = file ? URL.createObjectURL(file) : ''
 }
 
 function normalizeOptionalUrl(value: string) {
-  const trimmed = value.trim();
-  return trimmed || null;
+  const trimmed = value.trim()
+  return trimmed || null
 }
 
 function syncCardRaiserName(userId: string | null) {
-  if (cardForm.raisers_name.trim()) return;
-  const profile = profiles.value.find((entry) => entry.user_id === userId);
-  if (profile) cardForm.raisers_name = profile.display_name || profile.email;
+  if (cardForm.raisers_name.trim()) return
+  const profile = profiles.value.find((entry) => entry.user_id === userId)
+  if (profile) cardForm.raisers_name = profile.display_name || profile.email
 }
 
 async function saveCard() {
-  errorMessage.value = "";
-  successMessage.value = "";
+  errorMessage.value = ''
+  successMessage.value = ''
   if (!cardForm.raiser_user_id) {
-    errorMessage.value = "Select a Raiser account for this card.";
-    return;
+    errorMessage.value = 'Select a Raiser account for this card.'
+    return
   }
   if (!managedDogs.value.some((dog) => dog.name === cardForm.dog_name)) {
-    errorMessage.value = "Select a dog from the managed dog list.";
-    return;
+    errorMessage.value = 'Select a dog from the managed dog list.'
+    return
   }
   if (cardForm.bio.length > 600) {
-    errorMessage.value = "Keep the biography to 600 characters or fewer.";
-    return;
+    errorMessage.value = 'Keep the biography to 600 characters or fewer.'
+    return
   }
-  saving.value = true;
-  let uploadedPhotoPath: string | null = null;
-  let cardSaved = false;
-  const oldPhotoPath = cardForm.photo_path;
+  saving.value = true
+  let uploadedPhotoPath: string | null = null
+  let cardSaved = false
+  const oldPhotoPath = cardForm.photo_path
 
   try {
-    const photoPath = photoFile.value ? await uploadRaiserPhoto(photoFile.value) : cardForm.photo_path;
-    uploadedPhotoPath = photoFile.value ? photoPath : null;
+    const photoPath = photoFile.value
+      ? await uploadRaiserPhoto(photoFile.value)
+      : cardForm.photo_path
+    uploadedPhotoPath = photoFile.value ? photoPath : null
     const savedCard = await saveRaiserCard(
       {
         ...cardForm,
         raiser_user_id: cardForm.raiser_user_id || null,
-        instagram_url: normalizeOptionalUrl(cardForm.instagram_url ?? ""),
-        facebook_url: normalizeOptionalUrl(cardForm.facebook_url ?? ""),
+        instagram_url: normalizeOptionalUrl(cardForm.instagram_url ?? ''),
+        facebook_url: normalizeOptionalUrl(cardForm.facebook_url ?? ''),
         photo_path: photoPath,
       },
       editingCardId.value ?? undefined,
-    );
-    cardSaved = true;
+    )
+    cardSaved = true
 
     if (uploadedPhotoPath && oldPhotoPath && oldPhotoPath !== uploadedPhotoPath) {
       try {
-        await deleteRaiserPhoto(oldPhotoPath);
+        await deleteRaiserPhoto(oldPhotoPath)
       } catch {
-        successMessage.value = "Card saved, but the previous photo could not be removed from storage.";
+        successMessage.value =
+          'Card saved, but the previous photo could not be removed from storage.'
       }
     }
 
-    await loadCards();
-    if (!successMessage.value) successMessage.value = `${savedCard.dog_name}'s card was saved.`;
-    resetForm();
+    await loadCards()
+    if (!successMessage.value) successMessage.value = `${savedCard.dog_name}'s card was saved.`
+    resetForm()
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not save this raiser card.";
+    const message = error instanceof Error ? error.message : 'Could not save this raiser card.'
     if (uploadedPhotoPath && !cardSaved) {
       try {
-        await deleteRaiserPhoto(uploadedPhotoPath);
+        await deleteRaiserPhoto(uploadedPhotoPath)
       } catch {
-        errorMessage.value = `${message} The uploaded photo could not be cleaned up from storage.`;
-        saving.value = false;
-        return;
+        errorMessage.value = `${message} The uploaded photo could not be cleaned up from storage.`
+        saving.value = false
+        return
       }
     }
-    errorMessage.value = cardSaved ? `Card saved, but ${message}` : message;
+    errorMessage.value = cardSaved ? `Card saved, but ${message}` : message
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 async function deleteCard(card: RaiserCard) {
-  if (!window.confirm(`Delete the public card for ${card.dog_name}?`)) return;
-  errorMessage.value = "";
-  successMessage.value = "";
-  let cardDeleted = false;
+  if (!window.confirm(`Delete the public card for ${card.dog_name}?`)) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  let cardDeleted = false
   try {
-    const { error } = await requireSupabase().from("raiser_cards").delete().eq("id", card.id);
-    if (error) throw error;
-    cardDeleted = true;
-    if (editingCardId.value === card.id) resetForm();
+    const { error } = await requireSupabase().from('raiser_cards').delete().eq('id', card.id)
+    if (error) throw error
+    cardDeleted = true
+    if (editingCardId.value === card.id) resetForm()
     if (card.photo_path) {
       try {
-        await deleteRaiserPhoto(card.photo_path);
+        await deleteRaiserPhoto(card.photo_path)
       } catch {
-        successMessage.value = `${card.dog_name}'s card was deleted, but its photo could not be removed from storage.`;
+        successMessage.value = `${card.dog_name}'s card was deleted, but its photo could not be removed from storage.`
       }
     }
-    await loadCards();
-    if (!successMessage.value) successMessage.value = `${card.dog_name}'s card was deleted.`;
+    await loadCards()
+    if (!successMessage.value) successMessage.value = `${card.dog_name}'s card was deleted.`
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not delete this card.";
-    errorMessage.value = cardDeleted ? `Card deleted, but ${message}` : message;
+    const message = error instanceof Error ? error.message : 'Could not delete this card.'
+    errorMessage.value = cardDeleted ? `Card deleted, but ${message}` : message
   }
 }
 
 async function saveRole(profile: Profile) {
-  errorMessage.value = "";
-  successMessage.value = "";
+  errorMessage.value = ''
+  successMessage.value = ''
   try {
-    const { error } = await requireSupabase().rpc("set_profile_role", {
+    const { error } = await requireSupabase().rpc('set_profile_role', {
       p_user_id: profile.user_id,
       p_role: roleChanges[profile.user_id],
-    });
-    if (error) throw error;
-    profile.role = roleChanges[profile.user_id] ?? profile.role;
+    })
+    if (error) throw error
+    profile.role = roleChanges[profile.user_id] ?? profile.role
     if (profile.user_id === authUser.value?.id) {
-      await refreshProfile();
-      if (profile.role !== "master") await router.replace("/access-denied");
+      await refreshProfile()
+      if (profile.role !== 'master') await router.replace('/access-denied')
     }
-    successMessage.value = `Updated access for ${profile.display_name || profile.email}.`;
+    successMessage.value = `Updated access for ${profile.display_name || profile.email}.`
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Could not update this account's role.";
+    errorMessage.value =
+      error instanceof Error ? error.message : "Could not update this account's role."
   }
 }
 
 onMounted(() => {
-  void loadDashboard();
-});
+  void loadDashboard()
+})
 </script>
 
 <template>
@@ -386,7 +390,7 @@ onMounted(() => {
             <v-card class="editor-card" elevation="0">
               <div class="section-heading">
                 <div>
-                  <h2>{{ editingCardId ? "Edit raiser card" : "Create a raiser card" }}</h2>
+                  <h2>{{ editingCardId ? 'Edit raiser card' : 'Create a raiser card' }}</h2>
                   <p>Published cards appear on the public Raisers page.</p>
                 </div>
                 <v-btn v-if="editingCardId" variant="text" @click="resetForm">Cancel edit</v-btn>
@@ -405,7 +409,7 @@ onMounted(() => {
                     v-model="cardForm.dog_name"
                     label="Dog name"
                     :items="managedDogs.map((dog) => ({ title: dog.name, value: dog.name }))"
-                    hint="Choose a dog from Dogs & Raisers. Add it there first if it is missing."
+                    hint="Add missing dogs under Dogs & Raisers."
                     persistent-hint
                     required
                     variant="outlined"
@@ -428,10 +432,14 @@ onMounted(() => {
                   <v-select
                     v-model="cardForm.raiser_user_id"
                     label="Raiser account (required)"
-                    :items="profiles.filter((profile) => profile.role === 'raiser').map((profile) => ({
-                      title: profile.display_name || profile.email,
-                      value: profile.user_id,
-                    }))"
+                    :items="
+                      profiles
+                        .filter((profile) => profile.role === 'raiser')
+                        .map((profile) => ({
+                          title: profile.display_name || profile.email,
+                          value: profile.user_id,
+                        }))
+                    "
                     hint="Only accounts currently assigned the Raiser role are listed."
                     persistent-hint
                     required
@@ -493,7 +501,7 @@ onMounted(() => {
                     color="primary"
                   />
                   <v-btn type="submit" color="primary" rounded="pill" :loading="saving">
-                    {{ editingCardId ? "Save changes" : "Create card" }}
+                    {{ editingCardId ? 'Save changes' : 'Create card' }}
                   </v-btn>
                 </div>
               </form>
@@ -510,21 +518,37 @@ onMounted(() => {
 
               <div v-if="loading && !cards.length" class="empty-state">Loading cards…</div>
               <div v-else-if="!cards.length" class="empty-state">No raiser cards yet.</div>
-              <v-card
-                v-for="card in cards"
-                :key="card.id"
-                class="directory-card"
-                elevation="0"
-              >
-                <v-img :src="card.imageSrc" :alt="card.dog_name" width="72" height="72" cover class="directory-image" />
+              <v-card v-for="card in cards" :key="card.id" class="directory-card" elevation="0">
+                <v-img
+                  :src="card.imageSrc"
+                  :alt="card.dog_name"
+                  width="72"
+                  height="72"
+                  cover
+                  class="directory-image"
+                />
                 <div class="directory-copy">
                   <strong>{{ card.raisers_name }} & {{ card.dog_name }}</strong>
-                  <span>{{ card.category === "current" ? "Current raiser" : "Alumni" }} · {{ card.date_label || "No status" }}</span>
+                  <span
+                    >{{ card.category === 'current' ? 'Current raiser' : 'Alumni' }} ·
+                    {{ card.date_label || 'No status' }}</span
+                  >
                   <span v-if="!card.published" class="unpublished-label">Hidden from public</span>
                 </div>
                 <div class="directory-actions">
-                  <v-btn icon="mdi-pencil" variant="text" aria-label="Edit card" @click="editCard(card)" />
-                  <v-btn icon="mdi-delete-outline" variant="text" color="error" aria-label="Delete card" @click="deleteCard(card)" />
+                  <v-btn
+                    icon="mdi-pencil"
+                    variant="text"
+                    aria-label="Edit card"
+                    @click="editCard(card)"
+                  />
+                  <v-btn
+                    icon="mdi-delete-outline"
+                    variant="text"
+                    color="error"
+                    aria-label="Delete card"
+                    @click="deleteCard(card)"
+                  />
                 </div>
               </v-card>
             </section>
@@ -536,7 +560,9 @@ onMounted(() => {
             <div class="section-heading">
               <div>
                 <h2>Account access</h2>
-                <p>New sign-ups start as General Members. Assign only the access each person needs.</p>
+                <p>
+                  New sign-ups start as General Members. Assign only the access each person needs.
+                </p>
               </div>
               <v-btn variant="text" :loading="loading" @click="loadDashboard">Refresh</v-btn>
             </div>
@@ -549,9 +575,11 @@ onMounted(() => {
               </div>
               <div v-for="profile in profiles" :key="profile.user_id" class="profile-row">
                 <div class="profile-copy">
-                  <strong>{{ profile.display_name || "Member" }}</strong>
+                  <strong>{{ profile.display_name || 'Member' }}</strong>
                   <span>{{ profile.email }}</span>
-                  <span v-if="profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'">
+                  <span
+                    v-if="profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'"
+                  >
                     Protected primary Master
                   </span>
                 </div>
@@ -594,8 +622,12 @@ onMounted(() => {
             <v-card class="editor-card" elevation="0">
               <div class="section-heading">
                 <div>
-                  <h2>{{ dogForm.id ? "Edit dog and Raisers" : "Add a dog and assign Raisers" }}</h2>
-                  <p>Every active dog needs at least one assigned Raiser. Co-raisers can share a dog.</p>
+                  <h2>
+                    {{ dogForm.id ? 'Edit dog and Raisers' : 'Add a dog and assign Raisers' }}
+                  </h2>
+                  <p>
+                    Every active dog needs at least one assigned Raiser. Co-raisers can share a dog.
+                  </p>
                 </div>
                 <v-btn v-if="dogForm.id" variant="text" @click="resetDogForm">New dog</v-btn>
               </div>
@@ -609,10 +641,14 @@ onMounted(() => {
                 />
                 <v-select
                   v-model="dogForm.raiser_user_ids"
-                  :items="profiles.filter((profile) => profile.role === 'raiser').map((profile) => ({
-                    title: profile.display_name || profile.email,
-                    value: profile.user_id,
-                  }))"
+                  :items="
+                    profiles
+                      .filter((profile) => profile.role === 'raiser')
+                      .map((profile) => ({
+                        title: profile.display_name || profile.email,
+                        value: profile.user_id,
+                      }))
+                  "
                   label="Assigned Raiser accounts"
                   hint="All assigned Raisers can create availability and manage requests for this dog."
                   persistent-hint
@@ -629,7 +665,7 @@ onMounted(() => {
                 />
                 <div class="form-footer">
                   <v-btn type="submit" color="primary" :loading="saving">
-                    {{ dogForm.id ? "Save dog" : "Create dog" }}
+                    {{ dogForm.id ? 'Save dog' : 'Create dog' }}
                   </v-btn>
                 </div>
               </form>
@@ -664,15 +700,18 @@ onMounted(() => {
               >
                 <div class="directory-copy">
                   <strong>{{ dog.name }}</strong>
-                  <span>{{ dog.active ? "Active" : "Inactive" }}</span>
+                  <span>{{ dog.active ? 'Active' : 'Inactive' }}</span>
                   <span>
                     Raisers:
                     {{
                       dog.raiser_user_ids
-                        .map((id) => profiles.find((profile) => profile.user_id === id)?.display_name
-                          || profiles.find((profile) => profile.user_id === id)?.email)
+                        .map(
+                          (id) =>
+                            profiles.find((profile) => profile.user_id === id)?.display_name ||
+                            profiles.find((profile) => profile.user_id === id)?.email,
+                        )
                         .filter(Boolean)
-                        .join(", ") || "None assigned"
+                        .join(', ') || 'None assigned'
                     }}
                   </span>
                 </div>
@@ -683,13 +722,20 @@ onMounted(() => {
                     variant="text"
                     :aria-label="`View ${dog.name} sitting feedback`"
                   />
-                  <v-btn icon="mdi-pencil" variant="text" :aria-label="`Edit ${dog.name}`" @click="editDog(dog)" />
+                  <v-btn
+                    icon="mdi-pencil"
+                    variant="text"
+                    :aria-label="`Edit ${dog.name}`"
+                    @click="editDog(dog)"
+                  />
                 </div>
                 <div class="sitter-sheet-admin">
                   <div class="sitter-sheet-admin-status">
                     <strong>Sitter sheet</strong>
                     <span>
-                      {{ sitterSheetDogIds.has(dog.id) ? "Current PDF uploaded" : "No sheet uploaded" }}
+                      {{
+                        sitterSheetDogIds.has(dog.id) ? 'Current PDF uploaded' : 'No sheet uploaded'
+                      }}
                     </span>
                   </div>
                   <v-file-input
@@ -697,7 +743,11 @@ onMounted(() => {
                     label="Choose PDF"
                     accept="application/pdf,.pdf"
                     :disabled="uploadingSitterSheetDogId !== null"
-                    :hint="sitterSheetDogIds.has(dog.id) ? 'Uploading a new PDF replaces the current sheet.' : 'PDF only, up to 5 MB.'"
+                    :hint="
+                      sitterSheetDogIds.has(dog.id)
+                        ? 'PDF only, up to 5 MB.'
+                        : 'PDF only, up to 5 MB.'
+                    "
                     persistent-hint
                     prepend-icon="mdi-file-pdf-box"
                     variant="outlined"
@@ -722,7 +772,7 @@ onMounted(() => {
                       :loading="uploadingSitterSheetDogId === dog.id"
                       @click="uploadSitterSheet(dog)"
                     >
-                      {{ sitterSheetDogIds.has(dog.id) ? "Replace sheet" : "Upload sheet" }}
+                      {{ sitterSheetDogIds.has(dog.id) ? 'Replace sheet' : 'Upload sheet' }}
                     </v-btn>
                   </div>
                 </div>
@@ -842,6 +892,7 @@ h1 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 14px;
+  row-gap: 16px;
 }
 
 .photo-preview {

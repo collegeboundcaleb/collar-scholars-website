@@ -1,109 +1,38 @@
 ﻿<script setup lang="ts">
-const involvementOptions = [
-  {
-    title: "Join the Club",
-    text: "Become a member and get hands-on with our raising program.",
-    btnText: "View Hogsync",
-    link: "https://hogsync.uark.edu/csua/home/",
-    isExternal: true,
-  },
-  {
-    title: "Attend an Event",
-    text: "See when our next event is and how you can attend!",
-    btnText: "Learn More",
-    link: "/events",
-    isExternal: false,
-  },
-  {
-    title: "Puppy Sit",
-    text: "Puppy sitting is a crucial part of our mission. Learn how to become one today!",
-    btnText: "Learn More",
-    link: "https://docs.google.com/document/d/e/2PACX-1vTWU4g14gqqQQwBDOa5q3T2_B9u77ZFJoaaiFVtjbPbuaBwmnY7kp8vGdfR3pUuR9pKXVWp9zw97CXy/pub",
-    isExternal: true,
-  },
-  {
-    title: "Become a Puppy Raiser",
-    text: "Join the core of our mission in becomming a puppy raiser!",
-    btnText: "Learn More",
-    link: "https://docs.google.com/document/d/e/2PACX-1vTIiqVCmZ7e9D9r7-KlI8I1TuUf_AbeOPQnsMxrBPCDt8ZOI84R887PofgisEgeC4I4CDIqrOR1dYQn/pub",
-    isExternal: true,
-  },
-  {
-    title: "Canine Companions",
-    text: "Learn more about Canine Companions and their mission!",
-    btnText: "Learn More",
-    link: "https://canine.org/",
-    isExternal: true,
-  },
-  {
-    title: "Join our Chapter",
-    text: "Get involved locally by joining the Diamond Chapter of Canine Companions!",
-    btnText: "Join",
-    link: "https://canine.org/location/south-central/chapter/diamond-volunteer-chapter/",
-    isExternal: true,
-  },
-  {
-    title: "Join our Region",
-    text: "Learn more about the South Central Region of Canine Companions!",
-    btnText: "Join",
-    link: "https://canine.org/location/south-central/",
-    isExternal: true,
-  },
-  {
-    title: "Donate",
-    text: "Support our mission directly through donations to the club!",
-    btnText: "Donate",
-    link: "/support",
-    isExternal: false,
-  },
-];
+import PublicPageActions from "@/components/common/PublicPageActions.vue";
+import { usePublicPageContent } from "@/composables/usePublicPageContent";
+
+const { content, errorMessage } = usePublicPageContent("involved");
 </script>
 
 <template>
   <div class="background-wrapper py-16">
     <v-container class="custom-container">
       <header class="page-intro">
-        <p class="eyebrow">Make a difference, one paw at a time</p>
-        <h1 class="page-title">Find your place in the pack</h1>
-        <p class="page-description">
-          Whether you have a little time or a lot to give, there’s a meaningful way to help
-          future service dogs and the people they’ll serve.
-        </p>
+        <p class="eyebrow">{{ content.eyebrow }}</p>
+        <h1 class="page-title">{{ content.title }}</h1>
+        <p class="page-description">{{ content.description }}</p>
       </header>
+
+      <v-alert v-if="errorMessage" type="warning" variant="tonal" class="mb-6">
+        The latest page content could not be loaded. Showing the saved default content.
+        {{ errorMessage }}
+      </v-alert>
 
       <div class="card-grid">
         <v-card
-          v-for="option in involvementOptions"
-          :key="option.title"
+          v-for="section in content.sections"
+          :key="section.id"
           class="custom-card"
           elevation="0"
           hover
         >
           <div class="card-interior">
-            <h3 class="card-title">
-              {{ option.title }}
-            </h3>
-
-            <p class="card-text">
-              {{ option.text }}
-            </p>
-
-            <div class="mt-auto">
-              <v-btn
-                :href="option.isExternal ? option.link : undefined"
-                :to="!option.isExternal ? option.link : undefined"
-                :target="option.isExternal ? '_blank' : undefined"
-                class="card-btn"
-                :class="{ 'external-btn': option.isExternal }"
-                :rel="option.isExternal ? 'noopener noreferrer' : undefined"
-                :variant="option.title === 'Donate' ? 'flat' : 'text'"
-              >
-                {{ option.btnText }}
-              </v-btn>
-            </div>
+            <h2 class="card-title">{{ section.title }}</h2>
+            <p class="card-text">{{ section.body }}</p>
+            <PublicPageActions :buttons="section.buttons" />
           </div>
         </v-card>
-
       </div>
     </v-container>
   </div>
@@ -204,44 +133,9 @@ const involvementOptions = [
   line-height: 1.65;
 }
 
-.card-btn {
-  min-width: 0 !important;
-  min-height: 40px !important;
+.card-interior :deep(.page-actions) {
+  justify-content: flex-start;
   margin-top: auto;
-  padding: 0 14px !important;
-  border-radius: 999px !important;
-  color: var(--color-accent) !important;
-  font-size: 0.91rem !important;
-  font-weight: 700 !important;
-  letter-spacing: 0 !important;
-  text-transform: none !important;
-}
-
-.card-btn:hover {
-  background: rgba(23, 98, 168, 0.08) !important;
-}
-
-.card-btn.external-btn::after {
-  content: "↗";
-  margin-left: 7px;
-  font-size: 0.95em;
-}
-
-.card-btn.external-btn:hover {
-  background: rgba(23, 98, 168, 0.08) !important;
-}
-
-.card-btn:deep(.v-btn__content) {
-  white-space: normal;
-}
-
-.card-btn.v-btn--variant-flat {
-  color: var(--color-heading) !important;
-  background: var(--color-cta) !important;
-}
-
-.card-btn.v-btn--variant-flat:hover {
-  background: var(--color-cta-hover) !important;
 }
 
 @media (max-width: 900px) {

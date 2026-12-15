@@ -10,6 +10,7 @@ import OfficerView from "../views/private/OfficerView.vue";
 import PortalView from "../views/private/PortalView.vue";
 import PortalResourceView from "../views/private/PortalResourceView.vue";
 import PortalManageView from "../views/private/PortalManageView.vue";
+import PublicContentManageView from "../views/private/PublicContentManageView.vue";
 import DogFeedbackView from "../views/private/DogFeedbackView.vue";
 import { authProfile, authUser, initializeAuth, refreshProfile } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -50,6 +51,12 @@ const router = createRouter({
       path: "/portal/manage",
       name: "portal-manage",
       component: PortalManageView,
+      meta: { roles: ["master"] },
+    },
+    {
+      path: "/portal/manage-public",
+      name: "public-content-manage",
+      component: PublicContentManageView,
       meta: { roles: ["master"] },
     },
     {

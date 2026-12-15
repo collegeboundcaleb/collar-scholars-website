@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
-import { authProfile, authUser } from "@/lib/auth";
-import QuarterHourDateTimeField from "@/components/common/QuarterHourDateTimeField.vue";
-import type { AvailabilityBlock, Dog, OpenInterval, RequestWithDetails } from "@/types/app";
-import type { ReservedInterval } from "@/types/app";
-import { listDogsForSitting } from "@/services/dogs";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { authProfile, authUser } from '@/lib/auth'
+import QuarterHourDateTimeField from '@/components/common/QuarterHourDateTimeField.vue'
+import type { AvailabilityBlock, Dog, OpenInterval, RequestWithDetails } from '@/types/app'
+import type { ReservedInterval } from '@/types/app'
+import { listDogsForSitting } from '@/services/dogs'
 import {
   downloadDogSitterSheet,
   listDogSitterSheetIds,
   uploadDogSitterSheet,
-} from "@/services/sitterSheets";
+} from '@/services/sitterSheets'
 import {
   cancelSittingRequest,
   completeSittingRequest,
@@ -23,98 +23,98 @@ import {
   listSittingRequests,
   removeAcceptedSitting,
   updateAvailabilityBlock,
-} from "@/services/scheduling";
-import { listMyFeedbackRequestIds, submitSitterFeedback } from "@/services/sitterFeedback";
+} from '@/services/scheduling'
+import { listMyFeedbackRequestIds, submitSitterFeedback } from '@/services/sitterFeedback'
 
-type SheetTab = "available" | "my-requests" | "received";
+type SheetTab = 'available' | 'my-requests' | 'received'
 
-const blocks = ref<AvailabilityBlock[]>([]);
-const requests = ref<RequestWithDetails[]>([]);
-const reservations = ref<ReservedInterval[]>([]);
-const dogs = ref<Dog[]>([]);
-const tab = ref<SheetTab>("available");
-const loading = ref(true);
-const saving = ref(false);
-const errorMessage = ref("");
-const noticeMessage = ref("");
-const availabilityDialog = ref(false);
-const requestDialog = ref(false);
-const completionDialog = ref(false);
-const feedbackDialog = ref(false);
-const editingBlockId = ref<string | null>(null);
-const selectedInterval = ref<OpenInterval | null>(null);
-const selectedCompletionRequest = ref<RequestWithDetails | null>(null);
-const selectedFeedbackRequest = ref<RequestWithDetails | null>(null);
-const feedbackRequestIds = ref(new Set<string>());
-const currentTime = ref(Date.now());
-let clockInterval: ReturnType<typeof setInterval> | undefined;
-const sitterSheetDogIds = ref(new Set<string>());
-const sitterSheetFiles = reactive<Record<string, File | null>>({});
-const uploadingSitterSheetDogId = ref<string | null>(null);
-const downloadingSitterSheetDogId = ref<string | null>(null);
-const viewingSitterSheetDogId = ref<string | null>(null);
-const sitterSheetDialog = ref(false);
-const sitterSheetObjectUrl = ref("");
-const viewingSitterSheetName = ref("");
-const sitterSheetError = ref("");
-const sitterSheetNotice = ref("");
+const blocks = ref<AvailabilityBlock[]>([])
+const requests = ref<RequestWithDetails[]>([])
+const reservations = ref<ReservedInterval[]>([])
+const dogs = ref<Dog[]>([])
+const tab = ref<SheetTab>('available')
+const loading = ref(true)
+const saving = ref(false)
+const errorMessage = ref('')
+const noticeMessage = ref('')
+const availabilityDialog = ref(false)
+const requestDialog = ref(false)
+const completionDialog = ref(false)
+const feedbackDialog = ref(false)
+const editingBlockId = ref<string | null>(null)
+const selectedInterval = ref<OpenInterval | null>(null)
+const selectedCompletionRequest = ref<RequestWithDetails | null>(null)
+const selectedFeedbackRequest = ref<RequestWithDetails | null>(null)
+const feedbackRequestIds = ref(new Set<string>())
+const currentTime = ref(Date.now())
+let clockInterval: ReturnType<typeof setInterval> | undefined
+const sitterSheetDogIds = ref(new Set<string>())
+const sitterSheetFiles = reactive<Record<string, File | null>>({})
+const uploadingSitterSheetDogId = ref<string | null>(null)
+const downloadingSitterSheetDogId = ref<string | null>(null)
+const viewingSitterSheetDogId = ref<string | null>(null)
+const sitterSheetDialog = ref(false)
+const sitterSheetObjectUrl = ref('')
+const viewingSitterSheetName = ref('')
+const sitterSheetError = ref('')
+const sitterSheetNotice = ref('')
 
 const availabilityForm = reactive({
-  dogId: "",
-  startsAt: "",
-  endsAt: "",
+  dogId: '',
+  startsAt: '',
+  endsAt: '',
   highPriority: false,
-});
-const requestForm = reactive({ startsAt: "", endsAt: "" });
-const completionForm = reactive({ startsAt: "", endsAt: "" });
+})
+const requestForm = reactive({ startsAt: '', endsAt: '' })
+const completionForm = reactive({ startsAt: '', endsAt: '' })
 const feedbackForm = reactive({
-  sitterName: authProfile.value?.display_name || "",
+  sitterName: authProfile.value?.display_name || '',
   volunteerHours: 0,
-  adjustmentNotes: "",
-  childrenPetsNotes: "",
-  groomingNotes: "",
-  greetingNotes: "",
-  publicConfidenceNotes: "",
-  doorwayWaited: "",
-  doorwayBolted: "",
-  furnitureNotes: "",
-  bathroomNotes: "",
-  biggestIssue: "",
-  overallBehavior: "",
-  additionalComments: "",
-});
+  adjustmentNotes: '',
+  childrenPetsNotes: '',
+  groomingNotes: '',
+  greetingNotes: '',
+  publicConfidenceNotes: '',
+  doorwayWaited: '',
+  doorwayBolted: '',
+  furnitureNotes: '',
+  bathroomNotes: '',
+  biggestIssue: '',
+  overallBehavior: '',
+  additionalComments: '',
+})
 
 function getCentralParts(date: Date) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)
   const get = (type: string) => {
-    const value = parts.find((part) => part.type === type)?.value;
-    if (!value) throw new Error("Could not format the Central Time value.");
-    return Number(value);
-  };
+    const value = parts.find((part) => part.type === type)?.value
+    if (!value) throw new Error('Could not format the Central Time value.')
+    return Number(value)
+  }
   return {
-    year: get("year"),
-    month: get("month"),
-    day: get("day"),
-    hour: get("hour"),
-    minute: get("minute"),
-  };
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour: get('hour'),
+    minute: get('minute'),
+  }
 }
 
-const role = computed(() => authProfile.value?.role ?? null);
-const isRaiser = computed(() => role.value === "raiser");
-const isMaster = computed(() => role.value === "master");
-const isSitter = computed(() => role.value === "sitter");
-const canManage = computed(() => isRaiser.value || isMaster.value);
-const myDogIds = computed(() => new Set(dogs.value.map((dog) => dog.id)));
-const openIntervals = computed(() => getOpenIntervals(blocks.value, reservations.value));
+const role = computed(() => authProfile.value?.role ?? null)
+const isRaiser = computed(() => role.value === 'raiser')
+const isMaster = computed(() => role.value === 'master')
+const isSitter = computed(() => role.value === 'sitter')
+const canManage = computed(() => isRaiser.value || isMaster.value)
+const myDogIds = computed(() => new Set(dogs.value.map((dog) => dog.id)))
+const openIntervals = computed(() => getOpenIntervals(blocks.value, reservations.value))
 const blocksWithAvailability = computed(() =>
   blocks.value
     .map((block) => ({
@@ -123,87 +123,84 @@ const blocksWithAvailability = computed(() =>
       activeRequests: requests.value.filter(
         (request) =>
           request.block_id === block.id &&
-          (request.status === "pending" ||
-            (request.status === "accepted" && !request.completed_at)),
+          (request.status === 'pending' ||
+            (request.status === 'accepted' && !request.completed_at)),
       ),
     }))
     .filter((entry) => entry.intervals.length > 0 || canManage.value),
-);
+)
 const myRequests = computed(() =>
   requests.value.filter((request) => request.sitter_user_id === authUser.value?.id),
-);
+)
 const receivedRequests = computed(() =>
   requests.value.filter(
-    (request) => isMaster.value || request.raiser_user_ids.includes(authUser.value?.id ?? ""),
+    (request) => isMaster.value || request.raiser_user_ids.includes(authUser.value?.id ?? ''),
   ),
-);
+)
 const pendingReceivedCount = computed(
-  () => receivedRequests.value.filter((request) => request.status === "pending").length,
-);
+  () => receivedRequests.value.filter((request) => request.status === 'pending').length,
+)
 
 function formatTime(dateTime: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "America/Chicago",
-  }).format(new Date(dateTime));
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'America/Chicago',
+  }).format(new Date(dateTime))
 }
 
 function formatDate(dateTime: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "America/Chicago",
-  }).format(new Date(dateTime));
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'America/Chicago',
+  }).format(new Date(dateTime))
 }
 
 function formatDateTime(dateTime: string) {
-  return `${formatDate(dateTime)} · ${formatTime(dateTime)}`;
+  return `${formatDate(dateTime)} · ${formatTime(dateTime)}`
 }
 
 function formatRequestRange(startAt: string, endAt: string) {
-  const end = formatDate(startAt) === formatDate(endAt)
-    ? formatTime(endAt)
-    : formatDateTime(endAt);
-  return `${formatDateTime(startAt)}–${end}`;
+  const end = formatDate(startAt) === formatDate(endAt) ? formatTime(endAt) : formatDateTime(endAt)
+  return `${formatDateTime(startAt)}–${end}`
 }
 
 function phoneHref(phone: string) {
-  return `tel:${phone.replace(/[^\d+]/g, "")}`;
+  return `tel:${phone.replace(/[^\d+]/g, '')}`
 }
 
 function toLocalDateTime(dateTime: string) {
-  const values = getCentralParts(new Date(dateTime));
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${values.year}-${pad(values.month)}-${pad(values.day)}T${pad(values.hour)}:${pad(values.minute)}`;
+  const values = getCentralParts(new Date(dateTime))
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${values.year}-${pad(values.month)}-${pad(values.day)}T${pad(values.hour)}:${pad(values.minute)}`
 }
 
 function fromLocalDateTime(dateTime: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(dateTime);
-  if (!match) throw new Error("Enter a valid Central Time start and end.");
-  const [, yearText, monthText, dayText, hourText, minuteText] = match;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(dateTime)
+  if (!match) throw new Error('Enter a valid Central Time start and end.')
+  const [, yearText, monthText, dayText, hourText, minuteText] = match
   const wanted = {
     year: Number(yearText),
     month: Number(monthText),
     day: Number(dayText),
     hour: Number(hourText),
     minute: Number(minuteText),
-  };
+  }
   const wallClockAsUtc = Date.UTC(
     wanted.year,
     wanted.month - 1,
     wanted.day,
     wanted.hour,
     wanted.minute,
-  );
-  const values = getCentralParts(new Date(wallClockAsUtc));
+  )
+  const values = getCentralParts(new Date(wallClockAsUtc))
   const offset =
-    Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute) -
-    wallClockAsUtc;
-  const instant = new Date(wallClockAsUtc - offset);
-  const actual = getCentralParts(instant);
+    Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute) - wallClockAsUtc
+  const instant = new Date(wallClockAsUtc - offset)
+  const actual = getCentralParts(instant)
   if (
     actual.year !== wanted.year ||
     actual.month !== wanted.month ||
@@ -211,383 +208,390 @@ function fromLocalDateTime(dateTime: string) {
     actual.hour !== wanted.hour ||
     actual.minute !== wanted.minute
   ) {
-    throw new Error("That Central Time does not exist because of the daylight-saving clock change.");
+    throw new Error('That Central Time does not exist because of the daylight-saving clock change.')
   }
-  return instant.toISOString();
+  return instant.toISOString()
 }
 
 function hasQuarterHourPrecision(value: string) {
-  const minute = Number(value.slice(-2));
-  return Number.isInteger(minute) && minute % 15 === 0;
+  const minute = Number(value.slice(-2))
+  return Number.isInteger(minute) && minute % 15 === 0
 }
 
 function validateTimeRange(startsAt: string, endsAt: string) {
-  const start = new Date(fromLocalDateTime(startsAt)).getTime();
-  const end = new Date(fromLocalDateTime(endsAt)).getTime();
+  const start = new Date(fromLocalDateTime(startsAt)).getTime()
+  const end = new Date(fromLocalDateTime(endsAt)).getTime()
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-    throw new Error("The end time must be after the start time.");
+    throw new Error('The end time must be after the start time.')
   }
-  if (start <= Date.now()) throw new Error("Choose a start time in the future.");
+  if (start <= Date.now()) throw new Error('Choose a start time in the future.')
   if (!hasQuarterHourPrecision(startsAt) || !hasQuarterHourPrecision(endsAt)) {
-    throw new Error("Choose times in 15-minute increments.");
+    throw new Error('Choose times in 15-minute increments.')
   }
   if (end - start < 30 * 60_000) {
-    throw new Error("A sitting interval must be at least 30 minutes.");
+    throw new Error('A sitting interval must be at least 30 minutes.')
   }
 }
 
 async function refreshData() {
-  loading.value = true;
-  errorMessage.value = "";
+  loading.value = true
+  errorMessage.value = ''
   try {
-    const [nextBlocks, nextRequests, nextReservations, nextDogs, submittedFeedbackIds] = await Promise.all([
-      listAvailabilityBlocks(),
-      listSittingRequests(),
-      listReservedIntervals(),
-      role.value && authUser.value
-        ? listDogsForSitting(role.value, authUser.value.id)
-        : Promise.resolve([]),
-      authUser.value
-        ? listMyFeedbackRequestIds(authUser.value.id)
-        : Promise.resolve(new Set<string>()),
-    ]);
-    blocks.value = nextBlocks;
-    requests.value = nextRequests;
-    reservations.value = nextReservations;
-    dogs.value = nextDogs;
-    feedbackRequestIds.value = submittedFeedbackIds;
-    sitterSheetError.value = "";
-    sitterSheetDogIds.value = new Set();
-    const sheetDogIds = new Set(nextDogs.map((dog) => dog.id));
-    const currentUserId = authUser.value?.id;
+    const [nextBlocks, nextRequests, nextReservations, nextDogs, submittedFeedbackIds] =
+      await Promise.all([
+        listAvailabilityBlocks(),
+        listSittingRequests(),
+        listReservedIntervals(),
+        role.value && authUser.value
+          ? listDogsForSitting(role.value, authUser.value.id)
+          : Promise.resolve([]),
+        authUser.value
+          ? listMyFeedbackRequestIds(authUser.value.id)
+          : Promise.resolve(new Set<string>()),
+      ])
+    blocks.value = nextBlocks
+    requests.value = nextRequests
+    reservations.value = nextReservations
+    dogs.value = nextDogs
+    feedbackRequestIds.value = submittedFeedbackIds
+    sitterSheetError.value = ''
+    sitterSheetDogIds.value = new Set()
+    const sheetDogIds = new Set(nextDogs.map((dog) => dog.id))
+    const currentUserId = authUser.value?.id
     for (const request of nextRequests) {
       if (
-        request.status === "accepted" &&
+        request.status === 'accepted' &&
         (request.sitter_user_id === currentUserId ||
-          request.raiser_user_ids.includes(currentUserId ?? ""))
+          request.raiser_user_ids.includes(currentUserId ?? ''))
       ) {
-        sheetDogIds.add(request.dog_id);
+        sheetDogIds.add(request.dog_id)
       }
     }
     if (sheetDogIds.size) {
       try {
-        sitterSheetDogIds.value = await listDogSitterSheetIds([...sheetDogIds]);
+        sitterSheetDogIds.value = await listDogSitterSheetIds([...sheetDogIds])
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Could not load sitter sheet files.";
-        sitterSheetError.value = message;
-        if (isSitter.value) errorMessage.value = message;
+          error instanceof Error ? error.message : 'Could not load sitter sheet files.'
+        sitterSheetError.value = message
+        if (isSitter.value) errorMessage.value = message
       }
     }
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : "Could not load the sitting schedule.";
+      error instanceof Error ? error.message : 'Could not load the sitting schedule.'
   } finally {
-    loading.value = false;
+    loading.value = false
   }
 }
 
 async function uploadSitterSheet(dog: Dog) {
-  const file = sitterSheetFiles[dog.id];
-  if (!file) return;
+  const file = sitterSheetFiles[dog.id]
+  if (!file) return
 
-  sitterSheetError.value = "";
-  sitterSheetNotice.value = "";
-  uploadingSitterSheetDogId.value = dog.id;
+  sitterSheetError.value = ''
+  sitterSheetNotice.value = ''
+  uploadingSitterSheetDogId.value = dog.id
   try {
-    await uploadDogSitterSheet(dog.id, file);
-    sitterSheetDogIds.value = new Set([...sitterSheetDogIds.value, dog.id]);
-    sitterSheetFiles[dog.id] = null;
-    sitterSheetNotice.value = `${dog.name}'s sitter sheet was uploaded. The previous sheet has been replaced.`;
+    await uploadDogSitterSheet(dog.id, file)
+    sitterSheetDogIds.value = new Set([...sitterSheetDogIds.value, dog.id])
+    sitterSheetFiles[dog.id] = null
+    sitterSheetNotice.value = `${dog.name}'s sitter sheet was uploaded. The previous sheet has been replaced.`
   } catch (error) {
     sitterSheetError.value =
-      error instanceof Error ? error.message : `Could not upload ${dog.name}'s sitter sheet.`;
+      error instanceof Error ? error.message : `Could not upload ${dog.name}'s sitter sheet.`
   } finally {
-    uploadingSitterSheetDogId.value = null;
+    uploadingSitterSheetDogId.value = null
   }
 }
 
 async function downloadSitterSheet(dog: Dog) {
-  sitterSheetError.value = "";
-  downloadingSitterSheetDogId.value = dog.id;
+  sitterSheetError.value = ''
+  downloadingSitterSheetDogId.value = dog.id
   try {
-    const file = await downloadDogSitterSheet(dog.id);
-    const url = URL.createObjectURL(file);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${dog.name} sitter sheet.pdf`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const file = await downloadDogSitterSheet(dog.id)
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${dog.name} sitter sheet.pdf`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   } catch (error) {
     sitterSheetError.value =
-      error instanceof Error ? error.message : `Could not download ${dog.name}'s sitter sheet.`;
+      error instanceof Error ? error.message : `Could not download ${dog.name}'s sitter sheet.`
   } finally {
-    downloadingSitterSheetDogId.value = null;
+    downloadingSitterSheetDogId.value = null
   }
 }
 
 async function downloadRequestSitterSheet(request: RequestWithDetails) {
-  errorMessage.value = "";
-  downloadingSitterSheetDogId.value = request.dog_id;
+  errorMessage.value = ''
+  downloadingSitterSheetDogId.value = request.dog_id
   try {
-    const file = await downloadDogSitterSheet(request.dog_id);
-    const url = URL.createObjectURL(file);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${request.dog_name} sitter sheet.pdf`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const file = await downloadDogSitterSheet(request.dog_id)
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${request.dog_name} sitter sheet.pdf`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : `Could not download ${request.dog_name}'s sitter sheet.`;
+      error instanceof Error
+        ? error.message
+        : `Could not download ${request.dog_name}'s sitter sheet.`
   } finally {
-    downloadingSitterSheetDogId.value = null;
+    downloadingSitterSheetDogId.value = null
   }
 }
 
 function releaseSitterSheetPreview() {
-  if (!sitterSheetObjectUrl.value) return;
-  URL.revokeObjectURL(sitterSheetObjectUrl.value);
-  sitterSheetObjectUrl.value = "";
+  if (!sitterSheetObjectUrl.value) return
+  URL.revokeObjectURL(sitterSheetObjectUrl.value)
+  sitterSheetObjectUrl.value = ''
 }
 
 watch(sitterSheetDialog, (open) => {
   if (!open) {
-    releaseSitterSheetPreview();
-    viewingSitterSheetName.value = "";
+    releaseSitterSheetPreview()
+    viewingSitterSheetName.value = ''
   }
-});
+})
 
 async function viewRequestSitterSheet(request: RequestWithDetails) {
-  errorMessage.value = "";
-  viewingSitterSheetDogId.value = request.dog_id;
+  errorMessage.value = ''
+  viewingSitterSheetDogId.value = request.dog_id
   try {
-    const file = await downloadDogSitterSheet(request.dog_id);
-    releaseSitterSheetPreview();
-    sitterSheetObjectUrl.value = URL.createObjectURL(file);
-    viewingSitterSheetName.value = request.dog_name;
-    sitterSheetDialog.value = true;
+    const file = await downloadDogSitterSheet(request.dog_id)
+    releaseSitterSheetPreview()
+    sitterSheetObjectUrl.value = URL.createObjectURL(file)
+    viewingSitterSheetName.value = request.dog_name
+    sitterSheetDialog.value = true
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : `Could not open ${request.dog_name}'s sitter sheet.`;
+      error instanceof Error ? error.message : `Could not open ${request.dog_name}'s sitter sheet.`
   } finally {
-    viewingSitterSheetDogId.value = null;
+    viewingSitterSheetDogId.value = null
   }
 }
 
 function resetAvailabilityForm() {
   Object.assign(availabilityForm, {
-    dogId: dogs.value[0]?.id ?? "",
-    startsAt: "",
-    endsAt: "",
+    dogId: dogs.value[0]?.id ?? '',
+    startsAt: '',
+    endsAt: '',
     highPriority: false,
-  });
-  editingBlockId.value = null;
+  })
+  editingBlockId.value = null
 }
 
 function openCreateAvailability() {
-  resetAvailabilityForm();
-  availabilityDialog.value = true;
+  resetAvailabilityForm()
+  availabilityDialog.value = true
 }
 
 function openEditAvailability(block: AvailabilityBlock) {
-  editingBlockId.value = block.id;
+  editingBlockId.value = block.id
   Object.assign(availabilityForm, {
     dogId: block.dog_id,
     startsAt: toLocalDateTime(block.starts_at),
     endsAt: toLocalDateTime(block.ends_at),
     highPriority: block.high_priority,
-  });
-  availabilityDialog.value = true;
+  })
+  availabilityDialog.value = true
 }
 
 function openRequestDialog(interval: OpenInterval) {
-  selectedInterval.value = interval;
-  requestForm.startsAt = toLocalDateTime(interval.startsAt);
-  requestForm.endsAt = toLocalDateTime(interval.endsAt);
-  errorMessage.value = "";
-  requestDialog.value = true;
+  selectedInterval.value = interval
+  requestForm.startsAt = toLocalDateTime(interval.startsAt)
+  requestForm.endsAt = toLocalDateTime(interval.endsAt)
+  errorMessage.value = ''
+  requestDialog.value = true
 }
 
 async function saveAvailability() {
-  errorMessage.value = "";
-  noticeMessage.value = "";
-  saving.value = true;
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  saving.value = true
   try {
-    validateTimeRange(availabilityForm.startsAt, availabilityForm.endsAt);
+    validateTimeRange(availabilityForm.startsAt, availabilityForm.endsAt)
     const input = {
       dogId: availabilityForm.dogId,
       startsAt: fromLocalDateTime(availabilityForm.startsAt),
       endsAt: fromLocalDateTime(availabilityForm.endsAt),
       highPriority: availabilityForm.highPriority,
-    };
-    if (!input.dogId) throw new Error("Select a dog assigned to you.");
+    }
+    if (!input.dogId) throw new Error('Select a dog assigned to you.')
 
     if (editingBlockId.value) {
-      await updateAvailabilityBlock(editingBlockId.value, input);
-      noticeMessage.value = "Availability updated.";
+      await updateAvailabilityBlock(editingBlockId.value, input)
+      noticeMessage.value = 'Availability updated.'
     } else {
-      await createAvailabilityBlock(input);
-      noticeMessage.value = "Availability posted.";
+      await createAvailabilityBlock(input)
+      noticeMessage.value = 'Availability posted.'
     }
 
-    availabilityDialog.value = false;
-    resetAvailabilityForm();
-    await refreshData();
+    availabilityDialog.value = false
+    resetAvailabilityForm()
+    await refreshData()
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : "Could not save this availability.";
+      error instanceof Error ? error.message : 'Could not save this availability.'
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 async function removeAvailability(block: AvailabilityBlock) {
-  if (!window.confirm(`Remove ${block.dog_name}'s availability on ${formatDate(block.starts_at)}?`)) {
-    return;
+  if (
+    !window.confirm(`Remove ${block.dog_name}'s availability on ${formatDate(block.starts_at)}?`)
+  ) {
+    return
   }
-  errorMessage.value = "";
-  noticeMessage.value = "";
+  errorMessage.value = ''
+  noticeMessage.value = ''
   try {
-    await deleteAvailabilityBlock(block.id);
-    noticeMessage.value = "Availability removed.";
-    await refreshData();
+    await deleteAvailabilityBlock(block.id)
+    noticeMessage.value = 'Availability removed.'
+    await refreshData()
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : "Could not remove this availability.";
+      error instanceof Error ? error.message : 'Could not remove this availability.'
   }
 }
 
 async function submitRequest() {
-  if (!selectedInterval.value) return;
-  errorMessage.value = "";
-  noticeMessage.value = "";
-  saving.value = true;
+  if (!selectedInterval.value) return
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  saving.value = true
   try {
-    validateTimeRange(requestForm.startsAt, requestForm.endsAt);
-    const startsAt = fromLocalDateTime(requestForm.startsAt);
-    const endsAt = fromLocalDateTime(requestForm.endsAt);
+    validateTimeRange(requestForm.startsAt, requestForm.endsAt)
+    const startsAt = fromLocalDateTime(requestForm.startsAt)
+    const endsAt = fromLocalDateTime(requestForm.endsAt)
     if (
       new Date(startsAt) < new Date(selectedInterval.value.startsAt) ||
       new Date(endsAt) > new Date(selectedInterval.value.endsAt)
     ) {
-      throw new Error("Choose a time within the currently available interval.");
+      throw new Error('Choose a time within the currently available interval.')
     }
 
     await createSittingRequest({
       blockId: selectedInterval.value.block.id,
       startsAt,
       endsAt,
-    });
-    requestDialog.value = false;
-    noticeMessage.value = "Your request is pending. The Raiser will review it.";
-    await refreshData();
+    })
+    requestDialog.value = false
+    noticeMessage.value = 'Your request is pending. The Raiser will review it.'
+    await refreshData()
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : "Could not submit your sitting request.";
+      error instanceof Error ? error.message : 'Could not submit your sitting request.'
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
-async function handleDecision(request: RequestWithDetails, decision: "accepted" | "declined") {
-  errorMessage.value = "";
-  noticeMessage.value = "";
-  saving.value = true;
+async function handleDecision(request: RequestWithDetails, decision: 'accepted' | 'declined') {
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  saving.value = true
   try {
-    await decideSittingRequest(request.id, decision);
+    await decideSittingRequest(request.id, decision)
     noticeMessage.value =
-      decision === "accepted"
-        ? "Request accepted. Remaining portions are available to other sitters."
-        : "Request declined. That time is available again.";
-    await refreshData();
+      decision === 'accepted'
+        ? 'Request accepted. Remaining portions are available to other sitters.'
+        : 'Request declined. That time is available again.'
+    await refreshData()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Could not decide this request.";
+    errorMessage.value = error instanceof Error ? error.message : 'Could not decide this request.'
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 async function cancelRequest(request: RequestWithDetails, asManager = false) {
-  const isAcceptedRemoval = asManager && request.status === "accepted";
+  const isAcceptedRemoval = asManager && request.status === 'accepted'
   const prompt = isAcceptedRemoval
     ? `Remove this accepted sitting for ${request.dog_name}? The completed record and any feedback will remain in the history.`
-    : `Cancel this sitting request for ${request.dog_name}? The time will become available again.`;
+    : `Cancel this sitting request for ${request.dog_name}? The time will become available again.`
   if (!window.confirm(prompt)) {
-    return;
+    return
   }
-  errorMessage.value = "";
-  noticeMessage.value = "";
-  saving.value = true;
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  saving.value = true
   try {
     if (isAcceptedRemoval) {
-      await removeAcceptedSitting(request.id);
+      await removeAcceptedSitting(request.id)
     } else {
-      await cancelSittingRequest(request.id);
+      await cancelSittingRequest(request.id)
     }
     noticeMessage.value = isAcceptedRemoval
-      ? "Sitting removed. Its record remains in history."
-      : "Sitting request canceled. The time is available again.";
-    await refreshData();
+      ? 'Sitting removed. Its record remains in history.'
+      : 'Sitting request canceled. The time is available again.'
+    await refreshData()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Could not cancel this request.";
+    errorMessage.value = error instanceof Error ? error.message : 'Could not cancel this request.'
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 function openCompletionDialog(request: RequestWithDetails) {
-  selectedCompletionRequest.value = request;
-  completionForm.startsAt = toLocalDateTime(request.request_start_at);
+  selectedCompletionRequest.value = request
+  completionForm.startsAt = toLocalDateTime(request.request_start_at)
   const completedThrough = Math.min(
     new Date(request.request_end_at).getTime(),
     Math.floor(currentTime.value / 900_000) * 900_000,
-  );
-  completionForm.endsAt = toLocalDateTime(new Date(completedThrough).toISOString());
-  errorMessage.value = "";
-  completionDialog.value = true;
+  )
+  completionForm.endsAt = toLocalDateTime(new Date(completedThrough).toISOString())
+  errorMessage.value = ''
+  completionDialog.value = true
 }
 
 async function completeRequest() {
-  if (!selectedCompletionRequest.value) return;
-  errorMessage.value = "";
-  noticeMessage.value = "";
-  saving.value = true;
+  if (!selectedCompletionRequest.value) return
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  saving.value = true
   try {
-    const request = selectedCompletionRequest.value;
-    const actualStartAt = fromLocalDateTime(completionForm.startsAt);
-    const actualEndAt = fromLocalDateTime(completionForm.endsAt);
-    const actualStart = new Date(actualStartAt).getTime();
-    const actualEnd = new Date(actualEndAt).getTime();
+    const request = selectedCompletionRequest.value
+    const actualStartAt = fromLocalDateTime(completionForm.startsAt)
+    const actualEndAt = fromLocalDateTime(completionForm.endsAt)
+    const actualStart = new Date(actualStartAt).getTime()
+    const actualEnd = new Date(actualEndAt).getTime()
 
     if (actualStart < new Date(request.request_start_at).getTime()) {
-      throw new Error("Actual start cannot be earlier than the approved start time.");
+      throw new Error('Actual start cannot be earlier than the approved start time.')
     }
     if (actualEnd > new Date(request.request_end_at).getTime()) {
-      throw new Error("Actual end cannot be later than the approved end time.");
+      throw new Error('Actual end cannot be later than the approved end time.')
     }
     if (actualStart >= actualEnd || actualEnd > Date.now()) {
-      throw new Error("Enter valid actual sitting times that have already ended.");
+      throw new Error('Enter valid actual sitting times that have already ended.')
     }
-    if (!hasQuarterHourPrecision(completionForm.startsAt) ||
-        !hasQuarterHourPrecision(completionForm.endsAt)) {
-      throw new Error("Choose actual times in 15-minute increments.");
+    if (
+      !hasQuarterHourPrecision(completionForm.startsAt) ||
+      !hasQuarterHourPrecision(completionForm.endsAt)
+    ) {
+      throw new Error('Choose actual times in 15-minute increments.')
     }
 
-    await completeSittingRequest(request.id, actualStartAt, actualEndAt);
-    completionDialog.value = false;
-    selectedCompletionRequest.value = null;
-    noticeMessage.value = `Sitting completed for ${request.dog_name}; actual time was recorded.`;
-    await refreshData();
+    await completeSittingRequest(request.id, actualStartAt, actualEndAt)
+    completionDialog.value = false
+    selectedCompletionRequest.value = null
+    noticeMessage.value = `Sitting completed for ${request.dog_name}; actual time was recorded.`
+    await refreshData()
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : "Could not record sitting completion.";
+      error instanceof Error ? error.message : 'Could not record sitting completion.'
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
@@ -595,42 +599,44 @@ function canSubmitFeedback(request: RequestWithDetails) {
   return (
     isSitter.value &&
     request.sitter_user_id === authUser.value?.id &&
-    request.status === "accepted" &&
+    request.status === 'accepted' &&
     new Date(request.actual_end_at ?? request.request_end_at).getTime() <= currentTime.value
-  );
+  )
 }
 
 function openFeedbackDialog(request: RequestWithDetails) {
-  selectedFeedbackRequest.value = request;
+  selectedFeedbackRequest.value = request
   Object.assign(feedbackForm, {
-    sitterName: authProfile.value?.display_name || authProfile.value?.email || "",
-    volunteerHours: Number((
-      (new Date(request.request_end_at).getTime() -
-        new Date(request.request_start_at).getTime()) /
-      3_600_000
-    ).toFixed(2)),
-    adjustmentNotes: "",
-    childrenPetsNotes: "",
-    groomingNotes: "",
-    greetingNotes: "",
-    publicConfidenceNotes: "",
-    doorwayWaited: "",
-    doorwayBolted: "",
-    furnitureNotes: "",
-    bathroomNotes: "",
-    biggestIssue: "",
-    overallBehavior: "",
-    additionalComments: "",
-  });
-  errorMessage.value = "";
-  feedbackDialog.value = true;
+    sitterName: authProfile.value?.display_name || authProfile.value?.email || '',
+    volunteerHours: Number(
+      (
+        (new Date(request.request_end_at).getTime() -
+          new Date(request.request_start_at).getTime()) /
+        3_600_000
+      ).toFixed(2),
+    ),
+    adjustmentNotes: '',
+    childrenPetsNotes: '',
+    groomingNotes: '',
+    greetingNotes: '',
+    publicConfidenceNotes: '',
+    doorwayWaited: '',
+    doorwayBolted: '',
+    furnitureNotes: '',
+    bathroomNotes: '',
+    biggestIssue: '',
+    overallBehavior: '',
+    additionalComments: '',
+  })
+  errorMessage.value = ''
+  feedbackDialog.value = true
 }
 
 async function submitFeedback() {
-  const request = selectedFeedbackRequest.value;
-  if (!request) return;
-  errorMessage.value = "";
-  noticeMessage.value = "";
+  const request = selectedFeedbackRequest.value
+  if (!request) return
+  errorMessage.value = ''
+  noticeMessage.value = ''
   const requiredTextFields = [
     feedbackForm.sitterName,
     feedbackForm.adjustmentNotes,
@@ -643,98 +649,96 @@ async function submitFeedback() {
     feedbackForm.biggestIssue,
     feedbackForm.overallBehavior,
     feedbackForm.additionalComments,
-  ];
+  ]
   if (requiredTextFields.some((value) => !value.trim())) {
-    errorMessage.value = "Complete every required feedback field before submitting.";
-    return;
+    errorMessage.value = 'Complete every required feedback field before submitting.'
+    return
   }
   if (!feedbackForm.doorwayWaited || !feedbackForm.doorwayBolted) {
-    errorMessage.value = "Answer both doorway behavior questions.";
-    return;
+    errorMessage.value = 'Answer both doorway behavior questions.'
+    return
   }
   if (
     !Number.isFinite(feedbackForm.volunteerHours) ||
     feedbackForm.volunteerHours <= 0 ||
     feedbackForm.volunteerHours > 504
   ) {
-    errorMessage.value = "The sitting duration must be greater than 0 and no more than 504 hours.";
-    return;
+    errorMessage.value = 'The sitting duration must be greater than 0 and no more than 504 hours.'
+    return
   }
 
-  saving.value = true;
+  saving.value = true
   try {
-    const { doorwayWaited, doorwayBolted, ...feedbackResponses } = feedbackForm;
+    const { doorwayWaited, doorwayBolted, ...feedbackResponses } = feedbackForm
     await submitSitterFeedback({
       requestId: request.id,
       ...feedbackResponses,
       doorwayBehavior: [doorwayWaited, doorwayBolted],
-    });
-    feedbackRequestIds.value = new Set([...feedbackRequestIds.value, request.id]);
-    feedbackDialog.value = false;
-    noticeMessage.value = "Sitter feedback saved.";
+    })
+    feedbackRequestIds.value = new Set([...feedbackRequestIds.value, request.id])
+    feedbackDialog.value = false
+    noticeMessage.value = 'Sitter feedback saved.'
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : "Could not save your sitter feedback.";
+      error instanceof Error ? error.message : 'Could not save your sitter feedback.'
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 function canCancel(request: RequestWithDetails) {
   const isParty =
     request.sitter_user_id === authUser.value?.id ||
-    request.raiser_user_ids.includes(authUser.value?.id ?? "") ||
-    isMaster.value;
+    request.raiser_user_ids.includes(authUser.value?.id ?? '') ||
+    isMaster.value
   return (
     isParty &&
-    (request.status === "pending" || request.status === "accepted") &&
+    (request.status === 'pending' || request.status === 'accepted') &&
     !request.completed_at &&
     new Date(request.request_start_at).getTime() > currentTime.value
-  );
+  )
 }
 
 function canManagerRemove(request: RequestWithDetails) {
   return (
-    request.status === "accepted" &&
-    (isMaster.value || request.raiser_user_ids.includes(authUser.value?.id ?? ""))
-  );
+    request.status === 'accepted' &&
+    (isMaster.value || request.raiser_user_ids.includes(authUser.value?.id ?? ''))
+  )
 }
 
 function statusLabel(request: RequestWithDetails) {
-  if (request.status === "canceled" && request.completed_at) return "Removed after completion";
-  if (request.completed_at) return "Completed";
+  if (request.status === 'canceled' && request.completed_at) return 'Removed after completion'
+  if (request.completed_at) return 'Completed'
   if (
-    request.status === "accepted" &&
+    request.status === 'accepted' &&
     new Date(request.request_start_at).getTime() <= currentTime.value &&
     new Date(request.request_end_at).getTime() > currentTime.value
   ) {
-    return "Currently sitting";
+    return 'Currently sitting'
   }
   return {
-    pending: "Awaiting Raiser",
-    accepted: "Accepted",
-    declined: "Declined",
-    canceled: "Canceled",
-  }[request.status];
+    pending: 'Awaiting Raiser',
+    accepted: 'Accepted',
+    declined: 'Declined',
+    canceled: 'Canceled',
+  }[request.status]
 }
 
 function requestPartyLabel(request: RequestWithDetails, received: boolean) {
-  return received
-    ? `Requested by ${request.sitter_name}`
-    : `Raiser: ${request.raiser_name}`;
+  return received ? `Requested by ${request.sitter_name}` : `Raiser: ${request.raiser_name}`
 }
 
 onMounted(() => {
   clockInterval = setInterval(() => {
-    currentTime.value = Date.now();
-  }, 30_000);
-  void refreshData();
-});
+    currentTime.value = Date.now()
+  }, 30_000)
+  void refreshData()
+})
 
 onUnmounted(() => {
-  if (clockInterval) clearInterval(clockInterval);
-  releaseSitterSheetPreview();
-});
+  if (clockInterval) clearInterval(clockInterval)
+  releaseSitterSheetPreview()
+})
 </script>
 
 <template>
@@ -745,13 +749,21 @@ onUnmounted(() => {
           <p class="eyebrow">Collar Scholars · Sitting schedule</p>
           <h1>Service dog sitting</h1>
           <p class="header-copy">
-            Request the part of a time block you can cover. Your requested time is held
-            while the Raiser reviews it.
+            Request the part of a time block you can cover. Your requested time is held while the
+            Raiser reviews it.
           </p>
         </div>
         <div class="role-badge">
           {{ authProfile?.display_name || authProfile?.email }}
-          <span>{{ role === "master" ? "Master" : role === "raiser" ? "Raiser" : role === "sitter" ? "Sitter" : "Member" }}</span>
+          <span>{{
+            role === 'master'
+              ? 'Master'
+              : role === 'raiser'
+                ? 'Raiser'
+                : role === 'sitter'
+                  ? 'Sitter'
+                  : 'Member'
+          }}</span>
         </div>
       </header>
 
@@ -762,7 +774,8 @@ onUnmounted(() => {
         {{ noticeMessage }}
       </v-alert>
       <v-alert v-if="isRaiser && !dogs.length" type="info" variant="tonal" class="mb-4">
-        You don’t have an active dog assignment yet. Ask a Master to assign you to a dog before posting availability.
+        You don’t have an active dog assignment yet. Ask a Master to assign you to a dog before
+        posting availability.
       </v-alert>
 
       <div class="sheet-toolbar">
@@ -770,8 +783,13 @@ onUnmounted(() => {
           <v-tab value="available">Available</v-tab>
           <v-tab value="my-requests">My requests</v-tab>
           <v-tab v-if="canManage" value="received">
-            {{ isMaster ? "Sitting history" : "Requests for me" }}
-            <v-badge v-if="pendingReceivedCount" :content="pendingReceivedCount" color="error" inline />
+            {{ isMaster ? 'Sitting history' : 'Requests for me' }}
+            <v-badge
+              v-if="pendingReceivedCount"
+              :content="pendingReceivedCount"
+              color="error"
+              inline
+            />
           </v-tab>
         </v-tabs>
         <v-btn
@@ -792,7 +810,9 @@ onUnmounted(() => {
             <div class="sitter-sheet-heading">
               <div>
                 <h2>Sitter sheets</h2>
-                <p>Upload a PDF with the dog’s care notes and training details. Maximum size: 5 MB.</p>
+                <p>
+                  Upload a PDF with the dog’s care notes and training details. Maximum size: 5 MB.
+                </p>
               </div>
             </div>
             <v-alert v-if="sitterSheetError" type="error" variant="tonal" class="mb-4">
@@ -806,7 +826,9 @@ onUnmounted(() => {
                 <div class="sitter-sheet-status">
                   <strong>{{ dog.name }}</strong>
                   <span>
-                    {{ sitterSheetDogIds.has(dog.id) ? "Current PDF uploaded" : "No sheet uploaded" }}
+                    {{
+                      sitterSheetDogIds.has(dog.id) ? 'Current PDF uploaded' : 'No sheet uploaded'
+                    }}
                   </span>
                 </div>
                 <v-file-input
@@ -814,7 +836,11 @@ onUnmounted(() => {
                   label="Choose PDF"
                   accept="application/pdf,.pdf"
                   :disabled="uploadingSitterSheetDogId !== null"
-                  :hint="sitterSheetDogIds.has(dog.id) ? 'Uploading a new PDF replaces the current sheet.' : 'PDF only, up to 5 MB.'"
+                  :hint="
+                    sitterSheetDogIds.has(dog.id)
+                      ? 'PDF only, up to 5 MB. Uploading a new PDF replaces the current sheet.'
+                      : 'PDF only, up to 5 MB.'
+                  "
                   persistent-hint
                   prepend-icon="mdi-file-pdf-box"
                   variant="outlined"
@@ -839,7 +865,7 @@ onUnmounted(() => {
                     :loading="uploadingSitterSheetDogId === dog.id"
                     @click="uploadSitterSheet(dog)"
                   >
-                    {{ sitterSheetDogIds.has(dog.id) ? "Replace sheet" : "Upload sheet" }}
+                    {{ sitterSheetDogIds.has(dog.id) ? 'Replace sheet' : 'Upload sheet' }}
                   </v-btn>
                 </div>
               </div>
@@ -892,10 +918,26 @@ onUnmounted(() => {
               </header>
 
               <div v-if="entry.intervals.length" class="open-intervals">
-                <div v-for="interval in entry.intervals" :key="`${interval.startsAt}-${interval.endsAt}`" class="open-interval">
+                <div
+                  v-for="interval in entry.intervals"
+                  :key="`${interval.startsAt}-${interval.endsAt}`"
+                  class="open-interval"
+                >
                   <span>
                     {{ formatTime(interval.startsAt) }}–{{ formatTime(interval.endsAt) }}
-                    <small>{{ ((new Date(interval.endsAt).getTime() - new Date(interval.startsAt).getTime()) / 3_600_000).toFixed(2).replace(/0+$/, "").replace(/\.$/, "") }} hours open</small>
+                    <small
+                      >{{
+                        (
+                          (new Date(interval.endsAt).getTime() -
+                            new Date(interval.startsAt).getTime()) /
+                          3_600_000
+                        )
+                          .toFixed(2)
+                          .replace(/0+$/, '')
+                          .replace(/\.$/, '')
+                      }}
+                      hours open</small
+                    >
                   </span>
                   <v-btn
                     v-if="!myDogIds.has(entry.block.dog_id)"
@@ -911,8 +953,13 @@ onUnmounted(() => {
               </div>
               <div v-if="entry.activeRequests.length" class="claimed-copy">
                 <p>
-                  {{ entry.activeRequests.length === 1 ? "A sitting request is" : "Sitting requests are" }}
-                  currently pending or accepted. Resolve {{ entry.activeRequests.length === 1 ? "it" : "them" }}
+                  {{
+                    entry.activeRequests.length === 1
+                      ? 'A sitting request is'
+                      : 'Sitting requests are'
+                  }}
+                  currently pending or accepted. Resolve
+                  {{ entry.activeRequests.length === 1 ? 'it' : 'them' }}
                   before editing this availability.
                 </p>
                 <div
@@ -921,7 +968,7 @@ onUnmounted(() => {
                   class="availability-request"
                 >
                   <span>
-                    {{ request.status === "accepted" ? "Accepted" : "Pending" }} ·
+                    {{ request.status === 'accepted' ? 'Accepted' : 'Pending' }} ·
                     {{ request.sitter_name }} ·
                     {{ formatRequestRange(request.request_start_at, request.request_end_at) }}
                   </span>
@@ -969,10 +1016,14 @@ onUnmounted(() => {
                 <p>{{ requestPartyLabel(request, false) }}</p>
                 <p>
                   {{ formatDate(request.request_start_at) }} ·
-                  {{ formatTime(request.request_start_at) }}–{{ formatTime(request.request_end_at) }}
+                  {{ formatTime(request.request_start_at) }}–{{
+                    formatTime(request.request_end_at)
+                  }}
                 </p>
                 <p v-if="request.completed_at && request.actual_start_at && request.actual_end_at">
-                  Actual sitting: {{ formatTime(request.actual_start_at) }}–{{ formatTime(request.actual_end_at) }}
+                  Actual sitting: {{ formatTime(request.actual_start_at) }}–{{
+                    formatTime(request.actual_end_at)
+                  }}
                 </p>
                 <div
                   v-if="
@@ -1077,7 +1128,11 @@ onUnmounted(() => {
         <v-window-item v-if="canManage" value="received">
           <div v-if="loading" class="empty-state">Loading requests…</div>
           <div v-else-if="!receivedRequests.length" class="empty-state">
-            {{ isMaster ? "No sitting requests have been recorded." : "No sitting requests have been made for your availability." }}
+            {{
+              isMaster
+                ? 'No sitting requests have been recorded.'
+                : 'No sitting requests have been made for your availability.'
+            }}
           </div>
           <div v-else class="request-list">
             <article v-for="request in receivedRequests" :key="request.id" class="request-card">
@@ -1089,10 +1144,14 @@ onUnmounted(() => {
                   </span>
                 </div>
                 <p>{{ requestPartyLabel(request, true) }}</p>
-                <p v-if="isMaster">Sitter: {{ request.sitter_name }} · Raisers: {{ request.raiser_names }}</p>
+                <p v-if="isMaster">
+                  Sitter: {{ request.sitter_name }} · Raisers: {{ request.raiser_names }}
+                </p>
                 <p>
                   {{ formatDate(request.request_start_at) }} ·
-                  {{ formatTime(request.request_start_at) }}–{{ formatTime(request.request_end_at) }}
+                  {{ formatTime(request.request_start_at) }}–{{
+                    formatTime(request.request_end_at)
+                  }}
                 </p>
                 <div
                   v-if="
@@ -1119,18 +1178,23 @@ onUnmounted(() => {
                   </div>
                 </div>
                 <p v-if="isMaster && request.decided_at">
-                  {{ request.status === "declined" ? "Declined" : "Decision recorded" }} by
-                  {{ request.decided_by_name || "a Raiser" }} · {{ formatDateTime(request.decided_at) }}
+                  {{ request.status === 'declined' ? 'Declined' : 'Decision recorded' }} by
+                  {{ request.decided_by_name || 'a Raiser' }} ·
+                  {{ formatDateTime(request.decided_at) }}
                 </p>
                 <p v-if="request.status === 'canceled' && request.canceled_at">
-                  {{ request.completed_at ? "Removed" : "Canceled" }} by
-                  {{ request.canceled_by_name || "a member" }} · {{ formatDateTime(request.canceled_at) }}
+                  {{ request.completed_at ? 'Removed' : 'Canceled' }} by
+                  {{ request.canceled_by_name || 'a member' }} ·
+                  {{ formatDateTime(request.canceled_at) }}
                 </p>
                 <p v-if="isMaster && request.completed_at">
-                  Confirmed by {{ request.completed_by_name || "a Raiser" }} · {{ formatDateTime(request.completed_at) }}
+                  Confirmed by {{ request.completed_by_name || 'a Raiser' }} ·
+                  {{ formatDateTime(request.completed_at) }}
                 </p>
                 <p v-if="request.completed_at && request.actual_start_at && request.actual_end_at">
-                  Actual sitting: {{ formatTime(request.actual_start_at) }}–{{ formatTime(request.actual_end_at) }}
+                  Actual sitting: {{ formatTime(request.actual_start_at) }}–{{
+                    formatTime(request.actual_end_at)
+                  }}
                 </p>
               </div>
               <div class="request-actions">
@@ -1166,7 +1230,7 @@ onUnmounted(() => {
                   :loading="saving"
                   @click="openCompletionDialog(request)"
                 >
-                  {{ isMaster ? "Record sitting completion" : "Confirm completed" }}
+                  {{ isMaster ? 'Record sitting completion' : 'Confirm completed' }}
                 </v-btn>
                 <v-btn
                   v-else-if="canCancel(request) && !canManagerRemove(request)"
@@ -1195,7 +1259,9 @@ onUnmounted(() => {
 
     <v-dialog v-model="availabilityDialog" max-width="620">
       <v-card class="dialog-card">
-        <v-card-title>{{ editingBlockId ? "Edit availability" : "Post availability" }}</v-card-title>
+        <v-card-title>{{
+          editingBlockId ? 'Edit availability' : 'Post availability'
+        }}</v-card-title>
         <v-card-text>
           <p class="dialog-description">
             All times are Central Time. Use 15-minute increments. A block must be at least 30
@@ -1236,15 +1302,16 @@ onUnmounted(() => {
         <v-card-text>
           <p v-if="selectedCompletionRequest" class="dialog-description">
             {{ selectedCompletionRequest.dog_name }} ·
-            {{ formatDate(selectedCompletionRequest.request_start_at) }}.
-            Enter the actual start and end times within the approved interval. Only confirm after the sitting has ended.
+            {{ formatDate(selectedCompletionRequest.request_start_at) }}. Enter the actual start and
+            end times within the approved interval. Only confirm after the sitting has ended.
           </p>
           <div class="time-fields">
             <QuarterHourDateTimeField v-model="completionForm.startsAt" label="Actual start" />
             <QuarterHourDateTimeField v-model="completionForm.endsAt" label="Actual end" />
           </div>
           <p class="validation-hint">
-            Actual times are recorded in 15-minute increments and must have already ended. A shorter sitting is okay.
+            Actual times are recorded in 15-minute increments and must have already ended. A shorter
+            sitting is okay.
           </p>
         </v-card-text>
         <v-card-actions>
@@ -1263,8 +1330,8 @@ onUnmounted(() => {
         <v-card-text>
           <p v-if="selectedFeedbackRequest" class="dialog-description">
             {{ selectedFeedbackRequest.dog_name }} · scheduled to start
-            {{ formatDate(selectedFeedbackRequest.request_start_at) }}.
-            This feedback is shared with the dog’s assigned Raisers and Masters.
+            {{ formatDate(selectedFeedbackRequest.request_start_at) }}. This feedback is shared with
+            the dog’s assigned Raisers and Masters.
           </p>
           <v-alert type="warning" variant="tonal" density="compact" class="mb-4">
             This form opens after the sitting ends. Submitting saves it permanently for now; it
@@ -1282,7 +1349,9 @@ onUnmounted(() => {
           />
           <p class="feedback-question">What date did you start sitting the puppy?</p>
           <v-text-field
-            :model-value="selectedFeedbackRequest ? formatDate(selectedFeedbackRequest.request_start_at) : ''"
+            :model-value="
+              selectedFeedbackRequest ? formatDate(selectedFeedbackRequest.request_start_at) : ''
+            "
             label="Sitting date"
             aria-label="What date did you start sitting the puppy?"
             readonly
@@ -1314,9 +1383,7 @@ onUnmounted(() => {
             rows="3"
             variant="outlined"
           />
-          <p class="feedback-question">
-            How did the puppy interact with children and other pets?
-          </p>
+          <p class="feedback-question">How did the puppy interact with children and other pets?</p>
           <v-textarea
             v-model="feedbackForm.childrenPetsNotes"
             label="Your answer"
@@ -1345,9 +1412,7 @@ onUnmounted(() => {
             rows="3"
             variant="outlined"
           />
-          <p class="feedback-question">
-            Was the puppy confident in public? If not, explain.
-          </p>
+          <p class="feedback-question">Was the puppy confident in public? If not, explain.</p>
           <v-textarea
             v-model="feedbackForm.publicConfidenceNotes"
             label="Your answer"
@@ -1378,7 +1443,8 @@ onUnmounted(() => {
             variant="outlined"
           />
           <p class="feedback-question">
-            Did the puppy jump on beds or furniture without being asked? If so, what was the situation?
+            Did the puppy jump on beds or furniture without being asked? If so, what was the
+            situation?
           </p>
           <v-textarea
             v-model="feedbackForm.furnitureNotes"
@@ -1389,7 +1455,8 @@ onUnmounted(() => {
             variant="outlined"
           />
           <p class="feedback-question">
-            How many times did the puppy go to the bathroom? Were there any accidents? (estimate is fine)
+            How many times did the puppy go to the bathroom? Were there any accidents? (estimate is
+            fine)
           </p>
           <v-textarea
             v-model="feedbackForm.bathroomNotes"
@@ -1444,13 +1511,14 @@ onUnmounted(() => {
         <v-card-title>Request sitting time</v-card-title>
         <v-card-text>
           <p v-if="selectedInterval" class="dialog-description">
-            {{ selectedInterval.block.dog_name }} ·
-            {{ formatDate(selectedInterval.startsAt) }} ·
-            Available {{ formatTime(selectedInterval.startsAt) }}–{{ formatTime(selectedInterval.endsAt) }}.
-            All times are Central Time. The Raiser must approve your request.
+            {{ selectedInterval.block.dog_name }} · {{ formatDate(selectedInterval.startsAt) }} ·
+            Available {{ formatTime(selectedInterval.startsAt) }}–{{
+              formatTime(selectedInterval.endsAt)
+            }}. All times are Central Time. The Raiser must approve your request.
           </p>
           <p class="validation-hint">
-            The fields start filled with the full available slot. Adjust them if you need a shorter time.
+            The fields start filled with the full available slot. Adjust them if you need a shorter
+            time.
           </p>
           <div class="time-fields">
             <QuarterHourDateTimeField v-model="requestForm.startsAt" label="I can start" />
