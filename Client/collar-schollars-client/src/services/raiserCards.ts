@@ -2,6 +2,8 @@ import { legacyRaiserImages, defaultRaiserImage } from '@/assets/data/legacyRais
 import type { RaiserCard, RaiserCardRecord } from '@/types/app'
 import { requireSupabase } from '@/lib/supabase'
 
+export const MAX_RAISER_BIO_LENGTH = 1000
+
 const cardColumns =
   'id,legacy_key,raiser_user_id,raisers_name,dog_name,date_label,bio,photo_path,instagram_url,facebook_url,category,sort_order,published'
 

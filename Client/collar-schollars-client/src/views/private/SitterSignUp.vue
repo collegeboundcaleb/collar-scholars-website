@@ -725,7 +725,8 @@ function statusLabel(request: RequestWithDetails) {
 }
 
 function requestPartyLabel(request: RequestWithDetails, received: boolean) {
-  return received ? `Requested by ${request.sitter_name}` : `Raiser: ${request.raiser_name}`
+  if (received) return `Requested by ${request.sitter_name}`
+  return `Raisers: ${request.raiser_names || request.raiser_name}`
 }
 
 onMounted(() => {

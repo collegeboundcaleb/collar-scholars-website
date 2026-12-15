@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { authUser, refreshProfile } from '@/lib/auth'
 import { requireSupabase } from '@/lib/supabase'
@@ -7,6 +7,7 @@ import type { AppRole, Profile, RaiserCard } from '@/types/app'
 import {
   deleteRaiserPhoto,
   listAllRaiserCards,
+  MAX_RAISER_BIO_LENGTH,
   saveRaiserCard,
   uploadRaiserPhoto,
   type RaiserCardInput,
@@ -36,6 +37,7 @@ const successMessage = ref('')
 const photoFile = ref<File | null>(null)
 const previewUrl = ref('')
 const editingCardId = ref<string | null>(null)
+const cardRaiserUserIds = ref<string[]>([])
 const sitterSheetDogIds = ref(new Set<string>())
 const sitterSheetFiles = reactive<Record<string, File | null>>({})
 const uploadingSitterSheetDogId = ref<string | null>(null)
@@ -66,6 +68,14 @@ function emptyCard(): RaiserCardInput {
 }
 
 const cardForm = reactive<RaiserCardInput>(emptyCard())
+const raiserOptions = computed(() =>
+  profiles.value
+    .filter((profile) => profile.role === 'raiser')
+    .map((profile) => ({
+      title: profile.display_name || profile.email,
+      value: profile.user_id,
+    })),
+)
 
 async function loadCards() {
   cards.value = await listAllRaiserCards()
@@ -179,6 +189,9 @@ async function saveDog() {
   }
 
   saving.value = true
+  let dogSaved = false
+  const previousDogName =
+    dogs.value.find((dog) => dog.id === dogForm.id)?.name ?? dogForm.name.trim()
   try {
     await saveManagedDog({
       id: dogForm.id,
@@ -186,11 +199,17 @@ async function saveDog() {
       active: dogForm.active,
       raiserUserIds: dogForm.raiser_user_ids,
     })
+    dogSaved = true
+    await loadCards()
+    await syncCurrentRaiserCardNames(dogForm.name, dogForm.raiser_user_ids, previousDogName)
     successMessage.value = `${dogForm.name.trim()} saved with ${dogForm.raiser_user_ids.length} assigned Raiser(s).`
     resetDogForm()
     await loadDogs()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Could not save this dog.'
+    const message = error instanceof Error ? error.message : 'Could not save this dog.'
+    errorMessage.value = dogSaved
+      ? `Dog assignments were saved, but the public card could not be updated: ${message}`
+      : message
   } finally {
     saving.value = false
   }
@@ -199,6 +218,7 @@ async function saveDog() {
 function resetForm() {
   Object.assign(cardForm, emptyCard())
   editingCardId.value = null
+  cardRaiserUserIds.value = []
   photoFile.value = null
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
   previewUrl.value = ''
@@ -218,6 +238,16 @@ function editCard(card: RaiserCard) {
     photo_path: card.photo_path,
     published: card.published,
   })
+  const dog = managedDogs.value.find(
+    (entry) => entry.name.trim().toLowerCase() === card.dog_name.trim().toLowerCase(),
+  )
+  cardRaiserUserIds.value =
+    card.category === 'current'
+      ? [...(dog?.raiser_user_ids ?? (card.raiser_user_id ? [card.raiser_user_id] : []))]
+      : []
+  if (card.category === 'current' && cardRaiserUserIds.value.length) {
+    syncCardRaiserNames(cardRaiserUserIds.value)
+  }
   editingCardId.value = card.id
   photoFile.value = null
   previewUrl.value = ''
@@ -236,33 +266,117 @@ function normalizeOptionalUrl(value: string) {
   return trimmed || null
 }
 
-function syncCardRaiserName(userId: string | null) {
-  if (cardForm.raisers_name.trim()) return
-  const profile = profiles.value.find((entry) => entry.user_id === userId)
-  if (profile) cardForm.raisers_name = profile.display_name || profile.email
+function getRaiserNames(userIds: string[]) {
+  return userIds
+    .map(
+      (userId) =>
+        profiles.value.find((profile) => profile.user_id === userId)?.display_name.trim() ||
+        'Raiser',
+    )
+    .join(' & ')
+}
+
+function syncCardRaiserNames(userIds: string[]) {
+  cardRaiserUserIds.value = [...new Set(userIds)]
+  cardForm.raiser_user_id = cardRaiserUserIds.value[0] ?? null
+  if (cardRaiserUserIds.value.length) {
+    cardForm.raisers_name = getRaiserNames(cardRaiserUserIds.value)
+  }
+}
+
+function syncCardRaisersForDog(dogName: string | null) {
+  const dog = managedDogs.value.find(
+    (entry) => entry.name.trim().toLowerCase() === dogName?.trim().toLowerCase(),
+  )
+  syncCardRaiserNames(dog?.raiser_user_ids ?? [])
+}
+
+function handleCardCategoryChange(category: RaiserCardInput['category']) {
+  if (category === 'current') syncCardRaisersForDog(cardForm.dog_name)
+}
+
+async function syncCurrentRaiserCardNames(
+  dogName: string,
+  userIds: string[],
+  previousDogName = dogName,
+) {
+  const card = cards.value.find(
+    (entry) =>
+      entry.category === 'current' &&
+      [dogName, previousDogName].some(
+        (name) => entry.dog_name.trim().toLowerCase() === name.trim().toLowerCase(),
+      ),
+  )
+  const raisersName = getRaiserNames(userIds)
+  if (!card || !raisersName) return
+
+  await saveRaiserCard(
+    {
+      raiser_user_id: userIds[0] ?? card.raiser_user_id,
+      raisers_name: raisersName,
+      dog_name: dogName.trim(),
+      date_label: card.date_label,
+      bio: card.bio,
+      instagram_url: card.instagram_url,
+      facebook_url: card.facebook_url,
+      category: card.category,
+      sort_order: card.sort_order,
+      photo_path: card.photo_path,
+      published: card.published,
+    },
+    card.id,
+  )
+  await loadCards()
 }
 
 async function saveCard() {
   errorMessage.value = ''
   successMessage.value = ''
-  if (!cardForm.raiser_user_id) {
-    errorMessage.value = 'Select a Raiser account for this card.'
-    return
-  }
-  if (!managedDogs.value.some((dog) => dog.name === cardForm.dog_name)) {
+  const isCurrentCard = cardForm.category === 'current'
+  const assignmentDog = isCurrentCard
+    ? managedDogs.value.find(
+        (dog) => dog.name.trim().toLowerCase() === cardForm.dog_name.trim().toLowerCase(),
+      )
+    : undefined
+  if (isCurrentCard && !assignmentDog) {
     errorMessage.value = 'Select a dog from the managed dog list.'
     return
   }
-  if (cardForm.bio.length > 600) {
-    errorMessage.value = 'Keep the biography to 600 characters or fewer.'
+  if (isCurrentCard && !cardRaiserUserIds.value.length) {
+    errorMessage.value = 'Select at least one Raiser account for this dog.'
+    return
+  }
+  if (!isCurrentCard && !cardForm.raiser_user_id) {
+    errorMessage.value = 'Select a Raiser account for this card.'
+    return
+  }
+  if (cardForm.bio.length > MAX_RAISER_BIO_LENGTH) {
+    errorMessage.value = `Keep the biography to ${MAX_RAISER_BIO_LENGTH} characters or fewer.`
     return
   }
   saving.value = true
   let uploadedPhotoPath: string | null = null
   let cardSaved = false
+  let assignmentsSaved = false
+  const previousRaiserUserIds = assignmentDog ? [...assignmentDog.raiser_user_ids] : []
   const oldPhotoPath = cardForm.photo_path
 
   try {
+    const selectedRaiserUserIds = [...cardRaiserUserIds.value]
+    if (
+      assignmentDog &&
+      [...assignmentDog.raiser_user_ids].sort().join(',') !==
+        [...selectedRaiserUserIds].sort().join(',')
+    ) {
+      await saveManagedDog({
+        id: assignmentDog.id,
+        name: assignmentDog.name,
+        active: assignmentDog.active,
+        raiserUserIds: selectedRaiserUserIds,
+      })
+      assignmentsSaved = true
+    }
+
     const photoPath = photoFile.value
       ? await uploadRaiserPhoto(photoFile.value)
       : cardForm.photo_path
@@ -270,7 +384,9 @@ async function saveCard() {
     const savedCard = await saveRaiserCard(
       {
         ...cardForm,
-        raiser_user_id: cardForm.raiser_user_id || null,
+        raiser_user_id: isCurrentCard
+          ? (selectedRaiserUserIds[0] ?? null)
+          : cardForm.raiser_user_id || null,
         instagram_url: normalizeOptionalUrl(cardForm.instagram_url ?? ''),
         facebook_url: normalizeOptionalUrl(cardForm.facebook_url ?? ''),
         photo_path: photoPath,
@@ -278,6 +394,7 @@ async function saveCard() {
       editingCardId.value ?? undefined,
     )
     cardSaved = true
+    if (assignmentDog) assignmentDog.raiser_user_ids = selectedRaiserUserIds
 
     if (uploadedPhotoPath && oldPhotoPath && oldPhotoPath !== uploadedPhotoPath) {
       try {
@@ -292,7 +409,21 @@ async function saveCard() {
     if (!successMessage.value) successMessage.value = `${savedCard.dog_name}'s card was saved.`
     resetForm()
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Could not save this raiser card.'
+    let message = error instanceof Error ? error.message : 'Could not save this raiser card.'
+    if (assignmentsSaved && !cardSaved && assignmentDog) {
+      try {
+        await saveManagedDog({
+          id: assignmentDog.id,
+          name: assignmentDog.name,
+          active: assignmentDog.active,
+          raiserUserIds: previousRaiserUserIds,
+        })
+      } catch (rollbackError) {
+        const rollbackMessage =
+          rollbackError instanceof Error ? rollbackError.message : 'Unknown rollback error.'
+        message = `${message} The Raiser assignments could not be restored: ${rollbackMessage}`
+      }
+    }
     if (uploadedPhotoPath && !cardSaved) {
       try {
         await deleteRaiserPhoto(uploadedPhotoPath)
@@ -413,6 +544,7 @@ onMounted(() => {
                     persistent-hint
                     required
                     variant="outlined"
+                    @update:model-value="syncCardRaisersForDog"
                   />
                   <v-text-field
                     v-model="cardForm.date_label"
@@ -428,23 +560,31 @@ onMounted(() => {
                       { title: 'Alumni', value: 'alumni' },
                     ]"
                     variant="outlined"
+                    @update:model-value="handleCardCategoryChange"
                   />
                   <v-select
+                    v-if="cardForm.category === 'current'"
+                    v-model="cardRaiserUserIds"
+                    :items="raiserOptions"
+                    label="Assigned Raiser accounts"
+                    hint="Every selected co-Raiser can manage this dog's requests and edit this card."
+                    persistent-hint
+                    required
+                    multiple
+                    chips
+                    closable-chips
+                    variant="outlined"
+                    @update:model-value="syncCardRaiserNames"
+                  />
+                  <v-select
+                    v-else
                     v-model="cardForm.raiser_user_id"
                     label="Raiser account (required)"
-                    :items="
-                      profiles
-                        .filter((profile) => profile.role === 'raiser')
-                        .map((profile) => ({
-                          title: profile.display_name || profile.email,
-                          value: profile.user_id,
-                        }))
-                    "
-                    hint="Only accounts currently assigned the Raiser role are listed."
+                    :items="raiserOptions"
+                    hint="Alumni cards keep a single account reference."
                     persistent-hint
                     required
                     variant="outlined"
-                    @update:model-value="syncCardRaiserName"
                   />
                   <v-text-field
                     v-model.number="cardForm.sort_order"
@@ -479,10 +619,10 @@ onMounted(() => {
                 <v-textarea
                   v-model="cardForm.bio"
                   label="Biography"
-                  maxlength="600"
+                  :maxlength="MAX_RAISER_BIO_LENGTH"
                   rows="4"
-                  counter="600"
-                  hint="Keep bios concise so cards stay readable."
+                  :counter="MAX_RAISER_BIO_LENGTH"
+                  :hint="`Up to ${MAX_RAISER_BIO_LENGTH} characters; longer bios scroll on the card.`"
                   variant="outlined"
                 />
                 <v-img

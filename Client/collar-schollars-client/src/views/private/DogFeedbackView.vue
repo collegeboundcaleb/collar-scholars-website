@@ -2,11 +2,18 @@
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { authRole, authUser } from '@/lib/auth'
-import { listDogsForFeedback, listRaiserProfiles, type RaiserProfileOption } from '@/services/dogs'
+import {
+  listDogsForFeedback,
+  listManagedDogs,
+  listRaiserProfiles,
+  saveManagedDog,
+  type RaiserProfileOption,
+} from '@/services/dogs'
 import { listSitterFeedback, updateSitterFeedbackSittingDetails } from '@/services/sitterFeedback'
 import {
   deleteRaiserPhoto,
   listAllRaiserCards,
+  MAX_RAISER_BIO_LENGTH,
   saveRaiserCard,
   uploadRaiserPhoto,
   type RaiserCardInput,
@@ -18,6 +25,7 @@ const dogs = ref<Dog[]>([])
 const feedback = ref<SitterFeedback[]>([])
 const cards = ref<RaiserCard[]>([])
 const raisers = ref<RaiserProfileOption[]>([])
+const managedDogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([])
 const loading = ref(true)
 const saving = ref(false)
 const errorMessage = ref('')
@@ -27,6 +35,7 @@ const feedbackDetailsDialog = ref(false)
 const editingFeedback = ref<SitterFeedback | null>(null)
 const photoFile = ref<File | null>(null)
 const previewUrl = ref('')
+const cardRaiserUserIds = ref<string[]>([])
 const feedbackDetailsForm = reactive({ sittingDate: '', volunteerHours: 0 })
 
 function emptyCard(): RaiserCardInput {
@@ -88,10 +97,12 @@ async function loadData() {
       listAllRaiserCards(),
       role === 'master' ? listRaiserProfiles() : Promise.resolve([]),
     ])
+    const nextManagedDogs = role === 'master' ? await listManagedDogs() : []
     dogs.value = nextDogs
     feedback.value = nextFeedback
     cards.value = nextCards
     raisers.value = nextRaisers
+    managedDogs.value = nextManagedDogs
     if (dogId.value && !nextDogs.some((dog) => dog.id === dogId.value)) {
       errorMessage.value = 'This dog is not available to your account.'
     }
@@ -105,6 +116,8 @@ async function loadData() {
 function openCardEditor() {
   const card = currentCard.value
   if (!card && !isMaster.value) return
+  const managedDog = managedDogs.value.find((dog) => dog.id === currentDog.value?.id)
+  const assignedRaiserUserIds = managedDog?.raiser_user_ids ?? []
   Object.assign(
     cardForm,
     card
@@ -123,15 +136,35 @@ function openCardEditor() {
         }
       : {
           ...emptyCard(),
+          raiser_user_id: assignedRaiserUserIds[0] ?? null,
+          raisers_name: getRaiserNames(assignedRaiserUserIds),
           dog_name: currentDog.value?.name ?? '',
         },
   )
+  cardRaiserUserIds.value = !card && isMaster.value ? [...assignedRaiserUserIds] : []
   photoFile.value = null
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
   previewUrl.value = ''
   errorMessage.value = ''
   successMessage.value = ''
   editDialog.value = true
+}
+
+function getRaiserNames(userIds: string[]) {
+  return userIds
+    .map(
+      (userId) =>
+        raisers.value.find((raiser) => raiser.user_id === userId)?.display_name.trim() || 'Raiser',
+    )
+    .join(' & ')
+}
+
+function syncCardRaiserNames(userIds: string[]) {
+  cardRaiserUserIds.value = [...new Set(userIds)]
+  cardForm.raiser_user_id = cardRaiserUserIds.value[0] ?? null
+  if (cardRaiserUserIds.value.length) {
+    cardForm.raisers_name = getRaiserNames(cardRaiserUserIds.value)
+  }
 }
 
 function handlePhotoChange(selection: File | File[] | null) {
@@ -146,21 +179,41 @@ async function saveCard() {
   if (!card && !isMaster.value) return
   errorMessage.value = ''
   successMessage.value = ''
-  if (!card && !cardForm.raiser_user_id) {
-    errorMessage.value = 'Select a Raiser account for this dog’s card.'
+  const assignmentDog = !card
+    ? managedDogs.value.find((dog) => dog.id === currentDog.value?.id)
+    : undefined
+  if (!card && (!assignmentDog || !cardRaiserUserIds.value.length)) {
+    errorMessage.value = 'Select at least one Raiser account for this dog’s card.'
     return
   }
-  if (cardForm.bio.length > 600) {
-    errorMessage.value = 'Keep the biography to 600 characters or fewer.'
+  if (cardForm.bio.length > MAX_RAISER_BIO_LENGTH) {
+    errorMessage.value = `Keep the biography to ${MAX_RAISER_BIO_LENGTH} characters or fewer.`
     return
   }
   saving.value = true
   const oldPhotoPath = card?.photo_path ?? null
   let uploadedPhotoPath: string | null = null
   let cardSaved = false
+  let assignmentsSaved = false
+  const previousRaiserUserIds = assignmentDog ? [...assignmentDog.raiser_user_ids] : []
   let photoCleanupWarning = ''
 
   try {
+    const selectedRaiserUserIds = [...cardRaiserUserIds.value]
+    if (
+      assignmentDog &&
+      [...assignmentDog.raiser_user_ids].sort().join(',') !==
+        [...selectedRaiserUserIds].sort().join(',')
+    ) {
+      await saveManagedDog({
+        id: assignmentDog.id,
+        name: assignmentDog.name,
+        active: assignmentDog.active,
+        raiserUserIds: selectedRaiserUserIds,
+      })
+      assignmentsSaved = true
+    }
+
     const photoPath = photoFile.value
       ? await uploadRaiserPhoto(photoFile.value)
       : cardForm.photo_path
@@ -168,6 +221,7 @@ async function saveCard() {
     const savedCard = await saveRaiserCard(
       {
         ...cardForm,
+        raiser_user_id: !card ? (selectedRaiserUserIds[0] ?? null) : cardForm.raiser_user_id,
         dog_name: card?.dog_name ?? currentDog.value?.name ?? cardForm.dog_name,
         category: card?.category ?? 'current',
         instagram_url: cardForm.instagram_url?.trim() || null,
@@ -177,6 +231,7 @@ async function saveCard() {
       card?.id,
     )
     cardSaved = true
+    if (assignmentDog) assignmentDog.raiser_user_ids = selectedRaiserUserIds
     if (uploadedPhotoPath && oldPhotoPath && oldPhotoPath !== uploadedPhotoPath) {
       try {
         await deleteRaiserPhoto(oldPhotoPath)
@@ -188,7 +243,21 @@ async function saveCard() {
     editDialog.value = false
     successMessage.value = `${savedCard.dog_name}'s card was updated.${photoCleanupWarning}`
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Could not update this dog’s card.'
+    let message = error instanceof Error ? error.message : 'Could not update this dog’s card.'
+    if (assignmentsSaved && !cardSaved && assignmentDog) {
+      try {
+        await saveManagedDog({
+          id: assignmentDog.id,
+          name: assignmentDog.name,
+          active: assignmentDog.active,
+          raiserUserIds: previousRaiserUserIds,
+        })
+      } catch (rollbackError) {
+        const rollbackMessage =
+          rollbackError instanceof Error ? rollbackError.message : 'Unknown rollback error.'
+        message = `${message} The Raiser assignments could not be restored: ${rollbackMessage}`
+      }
+    }
     if (uploadedPhotoPath && !cardSaved) {
       try {
         await deleteRaiserPhoto(uploadedPhotoPath)
@@ -467,18 +536,22 @@ onUnmounted(() => {
           />
           <v-select
             v-if="!currentCard && isMaster"
-            v-model="cardForm.raiser_user_id"
-            label="Raiser account (required)"
+            v-model="cardRaiserUserIds"
+            label="Assigned Raiser accounts"
             :items="
               raisers.map((raiser) => ({
                 title: raiser.display_name || raiser.email,
                 value: raiser.user_id,
               }))
             "
-            hint="Choose an account currently assigned the Raiser role."
+            hint="All selected co-Raisers can manage this dog's requests and edit this card."
             persistent-hint
             required
+            multiple
+            chips
+            closable-chips
             variant="outlined"
+            @update:model-value="syncCardRaiserNames"
           />
           <v-text-field
             v-model="cardForm.date_label"
@@ -489,9 +562,10 @@ onUnmounted(() => {
           <v-textarea
             v-model="cardForm.bio"
             label="Biography"
-            maxlength="600"
+            :maxlength="MAX_RAISER_BIO_LENGTH"
             rows="4"
-            counter="600"
+            :counter="MAX_RAISER_BIO_LENGTH"
+            hint="Longer bios scroll within the public card."
             variant="outlined"
           />
           <v-text-field
