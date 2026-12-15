@@ -79,13 +79,17 @@ Run [`supabase/migrations/20261214090000_public_page_content.sql`](./supabase/mi
 
 Run [`supabase/migrations/20261214100000_home_page_content.sql`](./supabase/migrations/20261214100000_home_page_content.sql) after migration 900. It enables Master editing for the landing-page hero and About Us section, including their text, buttons, and images.
 
+Run [`supabase/migrations/20261215143000_expand_raiser_bio_limit.sql`](./supabase/migrations/20261215143000_expand_raiser_bio_limit.sql) after migration 1000. It raises the Raiser-card biography limit to 1,000 characters.
+
+Run [`supabase/migrations/20261215144300_raiser_card_update_column_guard.sql`](./supabase/migrations/20261215144300_raiser_card_update_column_guard.sql) after migration 1430. It limits assigned Raisers to editing card names, dates, biographies, and social links. Masters retain full card management, including photos, publication, ordering, and Raiser assignments.
+
 The portal is available at `/portal` to all signed-in roles. Sitter/raiser resources are limited to Masters, Raisers, and Sitters; raiser operations resources are limited to Masters and Raisers. Masters can manage portal text, links, visibility, and ordering from **Member Portal → Manage Portal Content**, and public page content from **Member Portal → Manage Public Pages**. Public-page fields include section text, buttons and links, the Google Calendar embed URL, Support-page flyer uploads, and the landing page’s hero and About Us content.
 
 After the fourth migration, use **Member Portal → Manage dogs & Raisers** as a Master to create each dog and assign one or more accounts with the Raiser role. Existing dogs are seeded from current raiser cards and availability; review their assignments, since the migration can only infer assignments from linked Raiser accounts and availability creators.
 
 Masters and assigned Raisers can use **Member Portal → Dogs & sitter feedback** to review each dog’s submitted forms and update its current public card and sitting details. Masters can create a missing card and manage its photo. Sitters can submit feedback after the accepted sitting ends; Masters and assigned Raisers can correct the recorded sitting date and service hours.
 
-Raiser-card creation requires selecting an account with the Raiser role and a dog already listed under **Dogs & Raisers**. Bio text is limited to 600 characters. Sort order controls the card’s position within its section: lower numbers appear first; increments of 10 leave room to insert cards between them.
+Raiser-card creation requires selecting an account with the Raiser role and a dog already listed under **Dogs & Raisers**. Bio text is limited to 1,000 characters. Sort order controls the card’s position within its section: lower numbers appear first; increments of 10 leave room to insert cards between them.
 
 Uploads are size-limited in both the client and Supabase Storage: Raiser photos are capped at 10 MB, sitter sheets at 5 MB, and public-page images/flyers at 8 MB.
 
