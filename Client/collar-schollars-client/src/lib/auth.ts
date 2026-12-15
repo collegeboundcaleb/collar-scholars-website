@@ -20,7 +20,7 @@ async function loadProfile(userId: string | null) {
   const client = requireSupabase();
   const { data, error } = await client
     .from("profiles")
-    .select("user_id,email,display_name,phone,role")
+    .select("user_id,email,display_name,role")
     .eq("user_id", userId)
     .maybeSingle();
 

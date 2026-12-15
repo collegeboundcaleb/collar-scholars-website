@@ -118,16 +118,6 @@ export async function completeSittingRequest(
   if (error) throw error;
 }
 
-export async function sendSittingNotification(
-  event: "request_created" | "request_decided" | "request_canceled" | "request_completed",
-  requestId: string,
-) {
-  const { error } = await requireSupabase().functions.invoke("send-sitting-notification", {
-    body: { event, requestId },
-  });
-  if (error) throw error;
-}
-
 export function getOpenIntervals(
   blocks: AvailabilityBlock[],
   reservations: ReservedInterval[],

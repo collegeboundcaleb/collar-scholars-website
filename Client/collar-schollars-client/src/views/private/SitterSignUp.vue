@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { authProfile, authUser } from "@/lib/auth";
 import QuarterHourDateTimeField from "@/components/common/QuarterHourDateTimeField.vue";
 import type { AvailabilityBlock, Dog, OpenInterval, RequestWithDetails } from "@/types/app";
 import type { ReservedInterval } from "@/types/app";
 import { listDogsForSitting } from "@/services/dogs";
+import {
+  downloadDogSitterSheet,
+  listDogSitterSheetIds,
+  uploadDogSitterSheet,
+} from "@/services/sitterSheets";
 import {
   cancelSittingRequest,
   completeSittingRequest,
@@ -17,14 +22,9 @@ import {
   listReservedIntervals,
   listSittingRequests,
   removeAcceptedSitting,
-  sendSittingNotification,
   updateAvailabilityBlock,
 } from "@/services/scheduling";
-import {
-  listMyFeedbackRequestIds,
-  sendSitterFeedbackNotification,
-  submitSitterFeedback,
-} from "@/services/sitterFeedback";
+import { listMyFeedbackRequestIds, submitSitterFeedback } from "@/services/sitterFeedback";
 
 type SheetTab = "available" | "my-requests" | "received";
 
@@ -37,7 +37,6 @@ const loading = ref(true);
 const saving = ref(false);
 const errorMessage = ref("");
 const noticeMessage = ref("");
-const notificationWarning = ref("");
 const availabilityDialog = ref(false);
 const requestDialog = ref(false);
 const completionDialog = ref(false);
@@ -47,9 +46,18 @@ const selectedInterval = ref<OpenInterval | null>(null);
 const selectedCompletionRequest = ref<RequestWithDetails | null>(null);
 const selectedFeedbackRequest = ref<RequestWithDetails | null>(null);
 const feedbackRequestIds = ref(new Set<string>());
-const failedFeedbackEmailIds = ref(new Set<string>());
 const currentTime = ref(Date.now());
 let clockInterval: ReturnType<typeof setInterval> | undefined;
+const sitterSheetDogIds = ref(new Set<string>());
+const sitterSheetFiles = reactive<Record<string, File | null>>({});
+const uploadingSitterSheetDogId = ref<string | null>(null);
+const downloadingSitterSheetDogId = ref<string | null>(null);
+const viewingSitterSheetDogId = ref<string | null>(null);
+const sitterSheetDialog = ref(false);
+const sitterSheetObjectUrl = ref("");
+const viewingSitterSheetName = ref("");
+const sitterSheetError = ref("");
+const sitterSheetNotice = ref("");
 
 const availabilityForm = reactive({
   dogId: "",
@@ -102,6 +110,7 @@ function getCentralParts(date: Date) {
 const role = computed(() => authProfile.value?.role ?? null);
 const isRaiser = computed(() => role.value === "raiser");
 const isMaster = computed(() => role.value === "master");
+const isSitter = computed(() => role.value === "sitter");
 const canManage = computed(() => isRaiser.value || isMaster.value);
 const myDogIds = computed(() => new Set(dogs.value.map((dog) => dog.id)));
 const openIntervals = computed(() => getOpenIntervals(blocks.value, reservations.value));
@@ -151,6 +160,17 @@ function formatDate(dateTime: string) {
 
 function formatDateTime(dateTime: string) {
   return `${formatDate(dateTime)} · ${formatTime(dateTime)}`;
+}
+
+function formatRequestRange(startAt: string, endAt: string) {
+  const end = formatDate(startAt) === formatDate(endAt)
+    ? formatTime(endAt)
+    : formatDateTime(endAt);
+  return `${formatDateTime(startAt)}–${end}`;
+}
+
+function phoneHref(phone: string) {
+  return `tel:${phone.replace(/[^\d+]/g, "")}`;
 }
 
 function toLocalDateTime(dateTime: string) {
@@ -235,11 +255,126 @@ async function refreshData() {
     reservations.value = nextReservations;
     dogs.value = nextDogs;
     feedbackRequestIds.value = submittedFeedbackIds;
+    sitterSheetError.value = "";
+    sitterSheetDogIds.value = new Set();
+    const sheetDogIds = new Set(nextDogs.map((dog) => dog.id));
+    const currentUserId = authUser.value?.id;
+    for (const request of nextRequests) {
+      if (
+        request.status === "accepted" &&
+        (request.sitter_user_id === currentUserId ||
+          request.raiser_user_ids.includes(currentUserId ?? ""))
+      ) {
+        sheetDogIds.add(request.dog_id);
+      }
+    }
+    if (sheetDogIds.size) {
+      try {
+        sitterSheetDogIds.value = await listDogSitterSheetIds([...sheetDogIds]);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Could not load sitter sheet files.";
+        sitterSheetError.value = message;
+        if (isSitter.value) errorMessage.value = message;
+      }
+    }
   } catch (error) {
     errorMessage.value =
       error instanceof Error ? error.message : "Could not load the sitting schedule.";
   } finally {
     loading.value = false;
+  }
+}
+
+async function uploadSitterSheet(dog: Dog) {
+  const file = sitterSheetFiles[dog.id];
+  if (!file) return;
+
+  sitterSheetError.value = "";
+  sitterSheetNotice.value = "";
+  uploadingSitterSheetDogId.value = dog.id;
+  try {
+    await uploadDogSitterSheet(dog.id, file);
+    sitterSheetDogIds.value = new Set([...sitterSheetDogIds.value, dog.id]);
+    sitterSheetFiles[dog.id] = null;
+    sitterSheetNotice.value = `${dog.name}'s sitter sheet was uploaded. The previous sheet has been replaced.`;
+  } catch (error) {
+    sitterSheetError.value =
+      error instanceof Error ? error.message : `Could not upload ${dog.name}'s sitter sheet.`;
+  } finally {
+    uploadingSitterSheetDogId.value = null;
+  }
+}
+
+async function downloadSitterSheet(dog: Dog) {
+  sitterSheetError.value = "";
+  downloadingSitterSheetDogId.value = dog.id;
+  try {
+    const file = await downloadDogSitterSheet(dog.id);
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${dog.name} sitter sheet.pdf`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    sitterSheetError.value =
+      error instanceof Error ? error.message : `Could not download ${dog.name}'s sitter sheet.`;
+  } finally {
+    downloadingSitterSheetDogId.value = null;
+  }
+}
+
+async function downloadRequestSitterSheet(request: RequestWithDetails) {
+  errorMessage.value = "";
+  downloadingSitterSheetDogId.value = request.dog_id;
+  try {
+    const file = await downloadDogSitterSheet(request.dog_id);
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${request.dog_name} sitter sheet.pdf`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : `Could not download ${request.dog_name}'s sitter sheet.`;
+  } finally {
+    downloadingSitterSheetDogId.value = null;
+  }
+}
+
+function releaseSitterSheetPreview() {
+  if (!sitterSheetObjectUrl.value) return;
+  URL.revokeObjectURL(sitterSheetObjectUrl.value);
+  sitterSheetObjectUrl.value = "";
+}
+
+watch(sitterSheetDialog, (open) => {
+  if (!open) {
+    releaseSitterSheetPreview();
+    viewingSitterSheetName.value = "";
+  }
+});
+
+async function viewRequestSitterSheet(request: RequestWithDetails) {
+  errorMessage.value = "";
+  viewingSitterSheetDogId.value = request.dog_id;
+  try {
+    const file = await downloadDogSitterSheet(request.dog_id);
+    releaseSitterSheetPreview();
+    sitterSheetObjectUrl.value = URL.createObjectURL(file);
+    viewingSitterSheetName.value = request.dog_name;
+    sitterSheetDialog.value = true;
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : `Could not open ${request.dog_name}'s sitter sheet.`;
+  } finally {
+    viewingSitterSheetDogId.value = null;
   }
 }
 
@@ -326,22 +461,6 @@ async function removeAvailability(block: AvailabilityBlock) {
   }
 }
 
-async function notifyAfterChange(
-  event: "request_created" | "request_decided" | "request_canceled" | "request_completed",
-  requestId: string,
-  successText: string,
-) {
-  notificationWarning.value = "";
-  try {
-    await sendSittingNotification(event, requestId);
-    noticeMessage.value = successText;
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : "Email delivery failed.";
-    noticeMessage.value = successText;
-    notificationWarning.value = `The action was saved, but an email notification could not be sent: ${detail}`;
-  }
-}
-
 async function submitRequest() {
   if (!selectedInterval.value) return;
   errorMessage.value = "";
@@ -358,17 +477,13 @@ async function submitRequest() {
       throw new Error("Choose a time within the currently available interval.");
     }
 
-    const requestId = await createSittingRequest({
+    await createSittingRequest({
       blockId: selectedInterval.value.block.id,
       startsAt,
       endsAt,
     });
     requestDialog.value = false;
-    await notifyAfterChange(
-      "request_created",
-      requestId,
-      "Your request is pending. The Raiser has been notified.",
-    );
+    noticeMessage.value = "Your request is pending. The Raiser will review it.";
     await refreshData();
   } catch (error) {
     errorMessage.value =
@@ -384,13 +499,10 @@ async function handleDecision(request: RequestWithDetails, decision: "accepted" 
   saving.value = true;
   try {
     await decideSittingRequest(request.id, decision);
-    await notifyAfterChange(
-      "request_decided",
-      request.id,
+    noticeMessage.value =
       decision === "accepted"
         ? "Request accepted. Remaining portions are available to other sitters."
-        : "Request declined. That time is available again.",
-    );
+        : "Request declined. That time is available again.";
     await refreshData();
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Could not decide this request.";
@@ -402,7 +514,7 @@ async function handleDecision(request: RequestWithDetails, decision: "accepted" 
 async function cancelRequest(request: RequestWithDetails, asManager = false) {
   const isAcceptedRemoval = asManager && request.status === "accepted";
   const prompt = isAcceptedRemoval
-    ? `Remove this accepted sitting for ${request.dog_name}? The sitter will be emailed. The completed record and any feedback will remain in the history.`
+    ? `Remove this accepted sitting for ${request.dog_name}? The completed record and any feedback will remain in the history.`
     : `Cancel this sitting request for ${request.dog_name}? The time will become available again.`;
   if (!window.confirm(prompt)) {
     return;
@@ -416,13 +528,9 @@ async function cancelRequest(request: RequestWithDetails, asManager = false) {
     } else {
       await cancelSittingRequest(request.id);
     }
-    await notifyAfterChange(
-      "request_canceled",
-      request.id,
-      isAcceptedRemoval
-        ? "Sitting removed. The sitter has been emailed; its record remains in history."
-        : "Sitting request canceled. The time is available again.",
-    );
+    noticeMessage.value = isAcceptedRemoval
+      ? "Sitting removed. Its record remains in history."
+      : "Sitting request canceled. The time is available again.";
     await refreshData();
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Could not cancel this request.";
@@ -472,11 +580,7 @@ async function completeRequest() {
     await completeSittingRequest(request.id, actualStartAt, actualEndAt);
     completionDialog.value = false;
     selectedCompletionRequest.value = null;
-    await notifyAfterChange(
-      "request_completed",
-      request.id,
-      `Sitting completed for ${request.dog_name}; actual time was recorded.`,
-    );
+    noticeMessage.value = `Sitting completed for ${request.dog_name}; actual time was recorded.`;
     await refreshData();
   } catch (error) {
     errorMessage.value =
@@ -527,7 +631,6 @@ async function submitFeedback() {
   const request = selectedFeedbackRequest.value;
   if (!request) return;
   errorMessage.value = "";
-  notificationWarning.value = "";
   noticeMessage.value = "";
   const requiredTextFields = [
     feedbackForm.sitterName,
@@ -567,33 +670,9 @@ async function submitFeedback() {
     feedbackRequestIds.value = new Set([...feedbackRequestIds.value, request.id]);
     feedbackDialog.value = false;
     noticeMessage.value = "Sitter feedback saved.";
-    try {
-      await sendSitterFeedbackNotification(request.id);
-      failedFeedbackEmailIds.value.delete(request.id);
-      noticeMessage.value = "Sitter feedback saved and emailed to the primary Master.";
-    } catch (error) {
-      failedFeedbackEmailIds.value = new Set([...failedFeedbackEmailIds.value, request.id]);
-      const detail = error instanceof Error ? error.message : "Email delivery failed.";
-      notificationWarning.value = `Your feedback was saved, but the email could not be sent: ${detail}`;
-    }
   } catch (error) {
     errorMessage.value =
       error instanceof Error ? error.message : "Could not save your sitter feedback.";
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function retryFeedbackEmail(requestId: string) {
-  notificationWarning.value = "";
-  saving.value = true;
-  try {
-    await sendSitterFeedbackNotification(requestId);
-    failedFeedbackEmailIds.value.delete(requestId);
-    noticeMessage.value = "Feedback email sent to the primary Master.";
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : "Email delivery failed.";
-    notificationWarning.value = `The feedback remains saved, but the email could not be sent: ${detail}`;
   } finally {
     saving.value = false;
   }
@@ -652,6 +731,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (clockInterval) clearInterval(clockInterval);
+  releaseSitterSheetPreview();
 });
 </script>
 
@@ -678,9 +758,6 @@ onUnmounted(() => {
       </v-alert>
       <v-alert v-if="noticeMessage" type="success" variant="tonal" class="mb-4">
         {{ noticeMessage }}
-      </v-alert>
-      <v-alert v-if="notificationWarning" type="warning" variant="tonal" class="mb-4">
-        {{ notificationWarning }}
       </v-alert>
       <v-alert v-if="isRaiser && !dogs.length" type="info" variant="tonal" class="mb-4">
         You don’t have an active dog assignment yet. Ask a Master to assign you to a dog before posting availability.
@@ -709,6 +786,63 @@ onUnmounted(() => {
 
       <v-window v-model="tab">
         <v-window-item value="available">
+          <section v-if="isRaiser && dogs.length" class="sitter-sheet-manager">
+            <div class="sitter-sheet-heading">
+              <div>
+                <h2>Sitter sheets</h2>
+                <p>Upload a PDF with the dog’s care notes and training details. Maximum size: 5 MB.</p>
+              </div>
+            </div>
+            <v-alert v-if="sitterSheetError" type="error" variant="tonal" class="mb-4">
+              {{ sitterSheetError }}
+            </v-alert>
+            <v-alert v-if="sitterSheetNotice" type="success" variant="tonal" class="mb-4">
+              {{ sitterSheetNotice }}
+            </v-alert>
+            <div class="sitter-sheet-list">
+              <div v-for="dog in dogs" :key="dog.id" class="sitter-sheet-row">
+                <div class="sitter-sheet-status">
+                  <strong>{{ dog.name }}</strong>
+                  <span>
+                    {{ sitterSheetDogIds.has(dog.id) ? "Current PDF uploaded" : "No sheet uploaded" }}
+                  </span>
+                </div>
+                <v-file-input
+                  v-model="sitterSheetFiles[dog.id]"
+                  label="Choose PDF"
+                  accept="application/pdf,.pdf"
+                  :disabled="uploadingSitterSheetDogId !== null"
+                  :hint="sitterSheetDogIds.has(dog.id) ? 'Uploading a new PDF replaces the current sheet.' : 'PDF only, up to 5 MB.'"
+                  persistent-hint
+                  prepend-icon="mdi-file-pdf-box"
+                  variant="outlined"
+                  density="compact"
+                  hide-details="auto"
+                />
+                <div class="sitter-sheet-actions">
+                  <v-btn
+                    v-if="sitterSheetDogIds.has(dog.id)"
+                    variant="text"
+                    prepend-icon="mdi-download"
+                    :loading="downloadingSitterSheetDogId === dog.id"
+                    @click="downloadSitterSheet(dog)"
+                  >
+                    Download
+                  </v-btn>
+                  <v-btn
+                    color="primary"
+                    variant="tonal"
+                    prepend-icon="mdi-upload"
+                    :disabled="!sitterSheetFiles[dog.id] || uploadingSitterSheetDogId !== null"
+                    :loading="uploadingSitterSheetDogId === dog.id"
+                    @click="uploadSitterSheet(dog)"
+                  >
+                    {{ sitterSheetDogIds.has(dog.id) ? "Replace sheet" : "Upload sheet" }}
+                  </v-btn>
+                </div>
+              </div>
+            </div>
+          </section>
           <div v-if="loading" class="empty-state">Loading availability…</div>
           <div v-else-if="!blocksWithAvailability.length" class="empty-state">
             No open sitting times right now. Check back later.
@@ -787,7 +921,7 @@ onUnmounted(() => {
                   <span>
                     {{ request.status === "accepted" ? "Accepted" : "Pending" }} ·
                     {{ request.sitter_name }} ·
-                    {{ formatTime(request.request_start_at) }}–{{ formatTime(request.request_end_at) }}
+                    {{ formatRequestRange(request.request_start_at, request.request_end_at) }}
                   </span>
                   <v-btn
                     v-if="canManagerRemove(request)"
@@ -838,11 +972,70 @@ onUnmounted(() => {
                 <p v-if="request.completed_at && request.actual_start_at && request.actual_end_at">
                   Actual sitting: {{ formatTime(request.actual_start_at) }}–{{ formatTime(request.actual_end_at) }}
                 </p>
+                <div
+                  v-if="
+                    request.status === 'accepted' &&
+                    request.sitter_user_id === authUser?.id &&
+                    request.raiser_contacts?.length
+                  "
+                  class="request-contact-details"
+                >
+                  <h3>Raiser contact information</h3>
+                  <div
+                    v-for="contact in request.raiser_contacts"
+                    :key="contact.user_id"
+                    class="contact-person"
+                  >
+                    <strong>{{ contact.name }}</strong>
+                    <a class="contact-link" :href="`mailto:${contact.email}`">
+                      {{ contact.email }}
+                    </a>
+                    <a v-if="contact.phone" class="contact-link" :href="phoneHref(contact.phone)">
+                      {{ contact.phone }}
+                    </a>
+                    <span v-else class="contact-missing">No phone number provided.</span>
+                  </div>
+                </div>
+                <p
+                  v-if="
+                    request.status === 'accepted' &&
+                    request.sitter_user_id === authUser?.id &&
+                    !sitterSheetDogIds.has(request.dog_id)
+                  "
+                  class="contact-missing"
+                >
+                  No sitter sheet has been uploaded for this dog yet.
+                </p>
                 <p v-if="canSubmitFeedback(request) && feedbackRequestIds.has(request.id)">
                   Feedback submitted. Thank you!
                 </p>
               </div>
               <div class="request-actions">
+                <template
+                  v-if="
+                    isSitter &&
+                    request.status === 'accepted' &&
+                    request.sitter_user_id === authUser?.id &&
+                    sitterSheetDogIds.has(request.dog_id)
+                  "
+                >
+                  <v-btn
+                    variant="tonal"
+                    rounded="pill"
+                    :loading="viewingSitterSheetDogId === request.dog_id"
+                    @click="viewRequestSitterSheet(request)"
+                  >
+                    View sitter sheet
+                  </v-btn>
+                  <v-btn
+                    variant="outlined"
+                    rounded="pill"
+                    :loading="downloadingSitterSheetDogId === request.dog_id"
+                    @click="downloadRequestSitterSheet(request)"
+                  >
+                    Download PDF
+                  </v-btn>
+                </template>
                 <v-btn
                   v-if="canSubmitFeedback(request) && !feedbackRequestIds.has(request.id)"
                   color="primary"
@@ -852,14 +1045,6 @@ onUnmounted(() => {
                   @click="openFeedbackDialog(request)"
                 >
                   Submit sitter feedback
-                </v-btn>
-                <v-btn
-                  v-else-if="feedbackRequestIds.has(request.id) && failedFeedbackEmailIds.has(request.id)"
-                  variant="text"
-                  :loading="saving"
-                  @click="retryFeedbackEmail(request.id)"
-                >
-                  Retry feedback email
                 </v-btn>
                 <v-btn
                   v-if="canCancel(request)"
@@ -895,6 +1080,30 @@ onUnmounted(() => {
                   {{ formatDate(request.request_start_at) }} ·
                   {{ formatTime(request.request_start_at) }}–{{ formatTime(request.request_end_at) }}
                 </p>
+                <div
+                  v-if="
+                    request.status === 'accepted' &&
+                    request.raiser_user_ids.includes(authUser?.id ?? '') &&
+                    request.sitter_email
+                  "
+                  class="request-contact-details"
+                >
+                  <h3>Sitter contact information</h3>
+                  <div class="contact-person">
+                    <strong>{{ request.sitter_name }}</strong>
+                    <a class="contact-link" :href="`mailto:${request.sitter_email}`">
+                      {{ request.sitter_email }}
+                    </a>
+                    <a
+                      v-if="request.sitter_phone"
+                      class="contact-link"
+                      :href="phoneHref(request.sitter_phone)"
+                    >
+                      {{ request.sitter_phone }}
+                    </a>
+                    <span v-else class="contact-missing">No phone number provided.</span>
+                  </div>
+                </div>
                 <p v-if="isMaster && request.decided_at">
                   {{ request.status === "declined" ? "Declined" : "Decision recorded" }} by
                   {{ request.decided_by_name || "a Raiser" }} · {{ formatDateTime(request.decided_at) }}
@@ -1041,7 +1250,7 @@ onUnmounted(() => {
           <p v-if="selectedFeedbackRequest" class="dialog-description">
             {{ selectedFeedbackRequest.dog_name }} · sitting started
             {{ formatDate(selectedFeedbackRequest.request_start_at) }}.
-            This feedback is shared with the dog’s assigned Raisers and emailed to the primary Master.
+            This feedback is shared with the dog’s assigned Raisers and Masters.
           </p>
           <v-text-field
             v-model="feedbackForm.sitterName"
@@ -1193,6 +1402,24 @@ onUnmounted(() => {
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <v-dialog v-model="sitterSheetDialog" max-width="1000">
+      <v-card class="dialog-card sitter-sheet-viewer-card">
+        <v-card-title>{{ viewingSitterSheetName }} sitter sheet</v-card-title>
+        <v-card-text class="sitter-sheet-viewer-content">
+          <iframe
+            v-if="sitterSheetObjectUrl"
+            :src="sitterSheetObjectUrl"
+            :title="`${viewingSitterSheetName} sitter sheet PDF`"
+            class="sitter-sheet-viewer"
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="sitterSheetDialog = false">Close</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </main>
 </template>
 
@@ -1287,6 +1514,63 @@ h1 {
 .request-list {
   display: grid;
   gap: 16px;
+}
+
+.sitter-sheet-manager {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 22px;
+  padding: 22px 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(20, 43, 69, 0.045);
+}
+
+.sitter-sheet-heading h2 {
+  font-size: 1.2rem;
+}
+
+.sitter-sheet-heading p,
+.sitter-sheet-status span {
+  margin-top: 5px;
+  color: var(--color-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.sitter-sheet-list {
+  display: grid;
+  gap: 14px;
+}
+
+.sitter-sheet-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.8fr) minmax(200px, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.sitter-sheet-status {
+  display: grid;
+  gap: 2px;
+}
+
+.sitter-sheet-status strong {
+  color: var(--color-heading);
+}
+
+.sitter-sheet-status span {
+  margin-top: 0;
+}
+
+.sitter-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .availability-card,
@@ -1394,8 +1678,10 @@ h1 {
 }
 
 .availability-request > span {
+  min-width: 0;
   color: var(--color-heading);
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 600px) {
@@ -1405,12 +1691,61 @@ h1 {
   }
 }
 
+@media (max-width: 900px) {
+  .sitter-sheet-row {
+    grid-template-columns: minmax(120px, 0.7fr) minmax(180px, 1fr);
+  }
+
+  .sitter-sheet-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
 .request-card {
   align-items: center;
 }
 
 .request-copy {
   min-width: 0;
+}
+
+.request-contact-details {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-background-soft);
+}
+
+.request-contact-details h3 {
+  color: var(--color-heading);
+  font-size: 0.98rem;
+  font-weight: 750;
+}
+
+.contact-person {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.contact-person strong {
+  color: var(--color-heading);
+}
+
+.contact-link {
+  width: fit-content;
+  color: var(--color-accent);
+  overflow-wrap: anywhere;
+}
+
+.contact-missing {
+  color: var(--color-muted);
+  font-size: 0.9rem;
 }
 
 .request-title {
@@ -1452,6 +1787,19 @@ h1 {
 
 .dialog-card {
   border-radius: 20px;
+}
+
+.sitter-sheet-viewer-content {
+  height: min(75vh, 850px);
+  padding-top: 0 !important;
+}
+
+.sitter-sheet-viewer {
+  width: 100%;
+  height: 100%;
+  min-height: 400px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
 }
 
 .dialog-card .v-card-title {
@@ -1514,6 +1862,18 @@ h1 {
   .availability-card,
   .request-card {
     padding: 18px;
+  }
+
+  .sitter-sheet-manager {
+    padding: 18px;
+  }
+
+  .sitter-sheet-row {
+    grid-template-columns: 1fr;
+  }
+
+  .sitter-sheet-actions {
+    grid-column: auto;
   }
 
   .availability-card-header {

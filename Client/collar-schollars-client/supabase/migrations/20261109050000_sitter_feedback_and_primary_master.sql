@@ -447,17 +447,6 @@ begin
 end;
 $$;
 
-alter table public.notification_deliveries
-  drop constraint notification_deliveries_event_check,
-  add constraint notification_deliveries_event_check
-    check (event in (
-      'request_created',
-      'request_decided',
-      'request_canceled',
-      'request_completed',
-      'sitter_feedback_submitted'
-    ));
-
 drop policy "Masters update raiser cards" on public.raiser_cards;
 create policy "Masters update raiser cards"
   on public.raiser_cards for update to authenticated

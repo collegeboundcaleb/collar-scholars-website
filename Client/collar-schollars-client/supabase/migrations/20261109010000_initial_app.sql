@@ -245,18 +245,6 @@ create policy "Sitting requests are visible to their parties and Masters"
 
 grant select on public.sitting_requests to authenticated;
 
-create table public.notification_deliveries (
-  id uuid primary key default gen_random_uuid(),
-  request_id uuid not null references public.sitting_requests (id) on delete restrict,
-  event text not null check (event in ('request_created', 'request_decided', 'request_canceled')),
-  recipient_user_id uuid not null references public.profiles (user_id) on delete restrict,
-  sent_at timestamptz not null default now(),
-  unique (request_id, event, recipient_user_id)
-);
-
-alter table public.notification_deliveries enable row level security;
-grant all on public.notification_deliveries to service_role;
-
 create function public.create_availability_block(
   p_dog_name text,
   p_starts_at timestamptz,

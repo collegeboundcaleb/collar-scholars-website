@@ -6,14 +6,10 @@ const props = withDefaults(
     modelValue: string;
     label?: string;
     hint?: string;
-    density?: "default" | "comfortable" | "compact";
-    hideDetails?: boolean | "auto";
   }>(),
   {
     label: "Phone number",
-    hint: "Enter a 10-digit U.S. phone number. Country codes are not accepted.",
-    density: "default",
-    hideDetails: false,
+    hint: "Enter a 10-digit U.S. phone number.",
   },
 );
 
@@ -36,12 +32,10 @@ function updateValue(value: string | null) {
     :model-value="modelValue"
     :label="label"
     :hint="hint"
-    :density="density"
-    :hide-details="hideDetails"
     type="tel"
     autocomplete="tel"
     maxlength="14"
-    required
+    clearable
     variant="outlined"
     @update:model-value="updateValue"
   />

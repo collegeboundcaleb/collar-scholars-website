@@ -3,8 +3,6 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { refreshProfile } from "@/lib/auth";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
-import UsPhoneField from "@/components/common/UsPhoneField.vue";
-import { isValidUsPhone } from "@/lib/usPhone";
 
 type AuthMode = "sign-in" | "sign-up" | "reset" | "update";
 
@@ -13,7 +11,6 @@ const router = useRouter();
 const email = ref("");
 const password = ref("");
 const displayName = ref("");
-const phone = ref("");
 const busy = ref(false);
 const errorMessage = ref("");
 const successMessage = ref("");
@@ -68,16 +65,12 @@ async function submit() {
   try {
     const client = requireSupabase();
     if (isSignUp.value) {
-      if (!isValidUsPhone(phone.value)) {
-        throw new Error("Enter a 10-digit U.S. phone number in the displayed format.");
-      }
       const { data, error } = await client.auth.signUp({
         email: email.value.trim(),
         password: password.value,
         options: {
           data: {
             display_name: displayName.value.trim(),
-            phone: phone.value.trim(),
           },
           emailRedirectTo: `${window.location.origin}/login`,
         },
@@ -178,11 +171,6 @@ async function signInWithGoogle() {
           autocomplete="name"
           required
           variant="outlined"
-        />
-        <UsPhoneField
-          v-if="isSignUp"
-          v-model="phone"
-          hint="Enter 10 U.S. digits only; country codes are not accepted. The number is shared with members involved in sitting requests."
         />
         <v-text-field
           v-if="!isUpdate"

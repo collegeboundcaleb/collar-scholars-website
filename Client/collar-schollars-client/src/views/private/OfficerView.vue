@@ -12,8 +12,11 @@ import {
   type RaiserCardInput,
 } from "@/services/raiserCards";
 import { listManagedDogs, saveManagedDog } from "@/services/dogs";
-import UsPhoneField from "@/components/common/UsPhoneField.vue";
-import { isValidUsPhone } from "@/lib/usPhone";
+import {
+  downloadDogSitterSheet,
+  listDogSitterSheetIds,
+  uploadDogSitterSheet,
+} from "@/services/sitterSheets";
 
 type OfficerTab = "cards" | "members" | "dogs";
 const route = useRoute();
@@ -26,7 +29,6 @@ const profiles = ref<Profile[]>([]);
 const managedDogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([]);
 const dogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([]);
 const roleChanges = reactive<Record<string, AppRole>>({});
-const phoneChanges = reactive<Record<string, string>>({});
 const loading = ref(false);
 const saving = ref(false);
 const errorMessage = ref("");
@@ -34,6 +36,12 @@ const successMessage = ref("");
 const photoFile = ref<File | null>(null);
 const previewUrl = ref("");
 const editingCardId = ref<string | null>(null);
+const sitterSheetDogIds = ref(new Set<string>());
+const sitterSheetFiles = reactive<Record<string, File | null>>({});
+const uploadingSitterSheetDogId = ref<string | null>(null);
+const downloadingSitterSheetDogId = ref<string | null>(null);
+const sitterSheetError = ref("");
+const sitterSheetNotice = ref("");
 const dogForm = reactive({
   id: null as string | null,
   name: "",
@@ -66,14 +74,13 @@ async function loadCards() {
 async function loadProfiles() {
   const { data, error } = await requireSupabase()
     .from("profiles")
-    .select("user_id,email,display_name,phone,role")
+    .select("user_id,email,display_name,role")
     .order("created_at");
   if (error) throw error;
 
   profiles.value = data as Profile[];
   for (const profile of profiles.value) {
     roleChanges[profile.user_id] = profile.role;
-    phoneChanges[profile.user_id] = profile.phone;
   }
 }
 
@@ -81,6 +88,55 @@ async function loadDogs() {
   const nextDogs = await listManagedDogs();
   dogs.value = nextDogs;
   managedDogs.value = nextDogs;
+  sitterSheetError.value = "";
+  sitterSheetDogIds.value = new Set();
+  try {
+    sitterSheetDogIds.value = await listDogSitterSheetIds(nextDogs.map((dog) => dog.id));
+  } catch (error) {
+    sitterSheetError.value =
+      error instanceof Error ? error.message : "Could not load sitter sheet files.";
+  }
+}
+
+async function uploadSitterSheet(dog: (typeof dogs.value)[number]) {
+  const file = sitterSheetFiles[dog.id];
+  if (!file) return;
+
+  sitterSheetError.value = "";
+  sitterSheetNotice.value = "";
+  uploadingSitterSheetDogId.value = dog.id;
+  try {
+    await uploadDogSitterSheet(dog.id, file);
+    sitterSheetDogIds.value = new Set([...sitterSheetDogIds.value, dog.id]);
+    sitterSheetFiles[dog.id] = null;
+    sitterSheetNotice.value = `${dog.name}'s sitter sheet was uploaded. The previous sheet has been replaced.`;
+  } catch (error) {
+    sitterSheetError.value =
+      error instanceof Error ? error.message : `Could not upload ${dog.name}'s sitter sheet.`;
+  } finally {
+    uploadingSitterSheetDogId.value = null;
+  }
+}
+
+async function downloadSitterSheet(dog: (typeof dogs.value)[number]) {
+  sitterSheetError.value = "";
+  downloadingSitterSheetDogId.value = dog.id;
+  try {
+    const file = await downloadDogSitterSheet(dog.id);
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${dog.name} sitter sheet.pdf`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    sitterSheetError.value =
+      error instanceof Error ? error.message : `Could not download ${dog.name}'s sitter sheet.`;
+  } finally {
+    downloadingSitterSheetDogId.value = null;
+  }
 }
 
 async function loadDashboard() {
@@ -294,34 +350,6 @@ async function saveRole(profile: Profile) {
   }
 }
 
-async function saveMemberPhone(profile: Profile) {
-  errorMessage.value = "";
-  successMessage.value = "";
-  if (!isValidUsPhone(phoneChanges[profile.user_id] ?? "")) {
-    errorMessage.value = "Enter a 10-digit U.S. phone number in the displayed format.";
-    return;
-  }
-  saving.value = true;
-  try {
-    const { error } = await requireSupabase().rpc("set_member_phone", {
-      p_user_id: profile.user_id,
-      p_phone: phoneChanges[profile.user_id]?.trim() ?? "",
-    });
-    if (error) throw error;
-    successMessage.value = `Updated phone number for ${profile.display_name || profile.email}.`;
-    await loadProfiles();
-  } catch (error) {
-    errorMessage.value =
-      error instanceof Error ? error.message : "Could not update this member’s phone number.";
-  } finally {
-    saving.value = false;
-  }
-}
-
-function updateMemberPhone(userId: string, value: string) {
-  phoneChanges[userId] = value;
-}
-
 onMounted(() => {
   void loadDashboard();
 });
@@ -526,14 +554,6 @@ onMounted(() => {
                   <span v-if="profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'">
                     Protected primary Master
                   </span>
-                  <UsPhoneField
-                    :model-value="phoneChanges[profile.user_id] ?? ''"
-                    label="Phone number"
-                    density="compact"
-                    hide-details
-                    :aria-label="`Phone number for ${profile.email}`"
-                    @update:model-value="updateMemberPhone(profile.user_id, $event)"
-                  />
                 </div>
                 <v-select
                   v-model="roleChanges[profile.user_id]"
@@ -562,15 +582,6 @@ onMounted(() => {
                     @click="saveRole(profile)"
                   >
                     Save role
-                  </v-btn>
-                  <v-btn
-                    variant="outlined"
-                    rounded="pill"
-                    :disabled="phoneChanges[profile.user_id] === profile.phone"
-                    :loading="saving"
-                    @click="saveMemberPhone(profile)"
-                  >
-                    Save phone
                   </v-btn>
                 </div>
               </div>
@@ -628,7 +639,10 @@ onMounted(() => {
               <div class="section-heading">
                 <div>
                   <h2>Dogs</h2>
-                  <p>{{ dogs.filter((dog) => dog.active).length }} active</p>
+                  <p>
+                    {{ dogs.filter((dog) => dog.active).length }} active · Manage each dog’s private
+                    sitter sheet below.
+                  </p>
                 </div>
                 <v-btn variant="text" :loading="loading" @click="loadDashboard">Refresh</v-btn>
               </div>
@@ -636,7 +650,18 @@ onMounted(() => {
               <div v-else-if="!dogs.length" class="empty-state">
                 No dogs yet. Create one after assigning at least one account the Raiser role.
               </div>
-              <v-card v-for="dog in dogs" :key="dog.id" class="directory-card" elevation="0">
+              <v-alert v-if="sitterSheetError" type="error" variant="tonal" class="mb-4">
+                {{ sitterSheetError }}
+              </v-alert>
+              <v-alert v-if="sitterSheetNotice" type="success" variant="tonal" class="mb-4">
+                {{ sitterSheetNotice }}
+              </v-alert>
+              <v-card
+                v-for="dog in dogs"
+                :key="dog.id"
+                class="directory-card dog-directory-card"
+                elevation="0"
+              >
                 <div class="directory-copy">
                   <strong>{{ dog.name }}</strong>
                   <span>{{ dog.active ? "Active" : "Inactive" }}</span>
@@ -659,6 +684,47 @@ onMounted(() => {
                     :aria-label="`View ${dog.name} sitting feedback`"
                   />
                   <v-btn icon="mdi-pencil" variant="text" :aria-label="`Edit ${dog.name}`" @click="editDog(dog)" />
+                </div>
+                <div class="sitter-sheet-admin">
+                  <div class="sitter-sheet-admin-status">
+                    <strong>Sitter sheet</strong>
+                    <span>
+                      {{ sitterSheetDogIds.has(dog.id) ? "Current PDF uploaded" : "No sheet uploaded" }}
+                    </span>
+                  </div>
+                  <v-file-input
+                    v-model="sitterSheetFiles[dog.id]"
+                    label="Choose PDF"
+                    accept="application/pdf,.pdf"
+                    :disabled="uploadingSitterSheetDogId !== null"
+                    :hint="sitterSheetDogIds.has(dog.id) ? 'Uploading a new PDF replaces the current sheet.' : 'PDF only, up to 5 MB.'"
+                    persistent-hint
+                    prepend-icon="mdi-file-pdf-box"
+                    variant="outlined"
+                    density="compact"
+                    hide-details="auto"
+                  />
+                  <div class="sitter-sheet-admin-actions">
+                    <v-btn
+                      v-if="sitterSheetDogIds.has(dog.id)"
+                      variant="text"
+                      prepend-icon="mdi-download"
+                      :loading="downloadingSitterSheetDogId === dog.id"
+                      @click="downloadSitterSheet(dog)"
+                    >
+                      Download
+                    </v-btn>
+                    <v-btn
+                      color="primary"
+                      variant="tonal"
+                      prepend-icon="mdi-upload"
+                      :disabled="!sitterSheetFiles[dog.id] || uploadingSitterSheetDogId !== null"
+                      :loading="uploadingSitterSheetDogId === dog.id"
+                      @click="uploadSitterSheet(dog)"
+                    >
+                      {{ sitterSheetDogIds.has(dog.id) ? "Replace sheet" : "Upload sheet" }}
+                    </v-btn>
+                  </div>
                 </div>
               </v-card>
             </section>
@@ -794,6 +860,41 @@ h1 {
   background: #fff;
 }
 
+.dog-directory-card {
+  flex-wrap: wrap;
+}
+
+.sitter-sheet-admin {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(130px, 0.8fr) minmax(200px, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.sitter-sheet-admin-status {
+  display: grid;
+  gap: 4px;
+}
+
+.sitter-sheet-admin-status strong {
+  color: var(--color-heading);
+}
+
+.sitter-sheet-admin-status span {
+  color: var(--color-muted);
+  font-size: 0.82rem;
+}
+
+.sitter-sheet-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .directory-image {
   flex: 0 0 auto;
   border-radius: 10px;
@@ -878,6 +979,15 @@ h1 {
   .dogs-layout {
     grid-template-columns: 1fr;
   }
+
+  .sitter-sheet-admin {
+    grid-template-columns: minmax(120px, 0.7fr) minmax(180px, 1fr);
+  }
+
+  .sitter-sheet-admin-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 620px) {
@@ -888,6 +998,14 @@ h1 {
 
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .sitter-sheet-admin {
+    grid-template-columns: 1fr;
+  }
+
+  .sitter-sheet-admin-actions {
+    grid-column: auto;
   }
 
   .profile-row {

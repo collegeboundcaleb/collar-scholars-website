@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Copy `.env.example` to `.env.local` and fill in the Supabase Project URL and publishable/anon key. `.env.local` is ignored by Git. Never put a Supabase service-role key or an email-provider key in a `VITE_` variable.
+Copy `.env.example` to `.env.local` and fill in the Supabase Project URL and publishable/anon key. `.env.local` is ignored by Git. Never put a Supabase service-role key in a `VITE_` variable.
 
 Run the type check and production build with:
 
@@ -55,13 +55,17 @@ Run [`supabase/migrations/20261109040000_sitting_workflow_and_shared_dogs.sql`](
 
 Run [`supabase/migrations/20261109050000_sitter_feedback_and_primary_master.sql`](./supabase/migrations/20261109050000_sitter_feedback_and_primary_master.sql) after the first four migrations. It adds the sitter survey, dog feedback access, Master sitting history, and protects `sponsor.collarscholarsuark@gmail.com` from role demotion, including by another Master.
 
-Run [`supabase/migrations/20261109060000_member_phone_and_card_validation.sql`](./supabase/migrations/20261109060000_member_phone_and_card_validation.sql) after migrations 100–500. It stores member phone numbers, requires phone details before sitting requests/acceptances, and enforces the 600-character raiser-card bio limit. Existing members should add their phone number from the Portal; new email/password signups are asked for it.
+Run [`supabase/migrations/20261109060000_member_phone_and_card_validation.sql`](./supabase/migrations/20261109060000_member_phone_and_card_validation.sql) after migrations 100–500. It enforces the 600-character raiser-card bio limit.
 
-Run [`supabase/migrations/20261109070000_master_phone_management.sql`](./supabase/migrations/20261109070000_master_phone_management.sql) after migration 600 to allow Masters to correct member phone numbers from Officer Tools → Members & roles. Members can still update their own number in the Portal.
+Run [`supabase/migrations/20261109090000_remove_confirmed_sittings.sql`](./supabase/migrations/20261109090000_remove_confirmed_sittings.sql) after migration 600. Assigned Raisers and Masters can remove accepted sittings, including already completed ones. The request is marked canceled/removed, but its completion history and feedback remain available for bookkeeping.
 
-Run [`supabase/migrations/20261109080000_us_phone_format.sql`](./supabase/migrations/20261109080000_us_phone_format.sql) after migration 700. Phone inputs accept 10 U.S. digits only and display/store them as `(405) 404-8425`; country codes are rejected. Existing numbers that do not contain exactly 10 digits are cleared and need to be re-entered by the member or a Master.
+Run [`supabase/migrations/20261214010000_dog_sitter_sheets.sql`](./supabase/migrations/20261214010000_dog_sitter_sheets.sql) after migration 900. It creates a private Storage bucket for one replaceable PDF sitter sheet per dog, with a 5 MB limit and access restricted to that dog's assigned Raisers and Masters. Assigned Raisers can upload, download, and replace sheets from the Sitter Sheet; Masters can manage sheets under **Member Portal → Manage dogs & Raisers**. Replacements use the same storage path, so a successful upload replaces the previous file instead of keeping old copies.
 
-Run [`supabase/migrations/20261109090000_remove_confirmed_sittings.sql`](./supabase/migrations/20261109090000_remove_confirmed_sittings.sql) after migration 800. Assigned Raisers and Masters can remove accepted sittings, including already completed ones. The request is marked canceled/removed, but its completion history and feedback remain available for bookkeeping.
+Before applying [`supabase/migrations/20261214020000_remove_notifications_and_member_phone.sql`](./supabase/migrations/20261214020000_remove_notifications_and_member_phone.sql), delete any previously deployed `send-sitting-notification` Edge Function from **Supabase Dashboard → Edge Functions** and remove secrets configured solely for it. Removing its source from this repository does not delete a deployed function. Then run the migration after the sitter-sheet migration; it removes the retired delivery table and member phone fields and restores sitting requests that do not depend on phone details. Existing projects should apply it once.
+
+Run [`supabase/migrations/20261214030000_accepted_sitting_contacts.sql`](./supabase/migrations/20261214030000_accepted_sitting_contacts.sql) after migration 200. It adds an optional phone number to each member profile and shares contact details only with the sitter and assigned Raisers after a sitting is accepted. Accepted sitters can view the dog’s PDF sheet in the Sitter Sheet or download it.
+
+Run [`supabase/migrations/20261214040000_format_us_phone_numbers.sql`](./supabase/migrations/20261214040000_format_us_phone_numbers.sql) after migration 300. It formats existing 10-digit numbers as `(405) 404-8425`, converts 11-digit numbers beginning with `1`, and stores future numbers in that format. Other existing numbers are left untouched; members can clear and re-enter those as 10-digit U.S. numbers.
 
 The portal is available at `/portal` to all signed-in roles. Sitter/raiser resources are limited to Masters, Raisers, and Sitters; raiser operations resources are limited to Masters and Raisers. Masters can manage portal text, links, visibility, and ordering from **Member Portal → Manage Portal Content**. Public-page editing and site-wide appearance controls are not included yet.
 
@@ -96,34 +100,6 @@ VITE_SUPABASE_ANON_KEY=your-publishable-or-anon-key
 ```
 
 These are browser-side project identifiers/keys protected by the database policies. The service-role key must never be exposed to the client or committed.
-
-### 5. Configure sitting-request emails
-
-The `send-sitting-notification` Supabase Edge Function emails all assigned Raisers about new requests, and the assigned Raisers and sitter about decisions, cancellations/removals, and completed sittings through Resend. Removing an accepted sitting emails the sitter (and assigned Raisers); removal of a completed sitting is identified as such, and the record and feedback remain in history. A new-request email includes the sitter’s phone number; when accepted, the sitter’s email includes the Raiser contact’s phone number. Submitted feedback is emailed to `sponsor.collarscholarsuark@gmail.com`.
-
-1. Create a Resend account and verify a sender domain. Production delivery requires a domain whose DNS records you can configure; without one, use Resend’s restricted test sending only.
-2. Install/use the Supabase CLI, log in, and link the project from this client directory:
-
-   ```sh
-   npx supabase login
-   npx supabase link --project-ref your-project-ref
-   ```
-
-3. In **Project Settings → Edge Functions → Secrets**, set:
-   - `RESEND_API_KEY`: your Resend API key.
-   - `EMAIL_FROM`: a sender using your verified domain, such as `Collar Scholars <sitting@your-verified-domain>`.
-
-   Supabase supplies the project URL and server keys to deployed functions. The function requires the service-role key only server-side. Never put Resend or service-role keys in `.env.local` or a `VITE_` variable.
-
-4. Deploy the function after every function change:
-
-   ```sh
-   npx supabase functions deploy send-sitting-notification
-   ```
-
-5. Test by creating a sitting request, then submit feedback after its accepted sitting ends. Request updates should email the assigned Raisers and sitter; the completed feedback survey should email `sponsor.collarscholarsuark@gmail.com`. Check the Edge Function logs and Resend’s email logs if delivery fails. Resend’s test sender is restricted to verified recipients, so verify your sender domain before real club use.
-
-Email failures are reported in the sitter sheet; the sitting request or feedback remains saved. A sitter can retry a failed feedback email from the request. Configure and test the sender before relying on notifications.
 
 ### Roles and access
 

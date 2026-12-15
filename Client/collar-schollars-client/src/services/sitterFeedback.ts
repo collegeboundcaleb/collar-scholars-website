@@ -55,10 +55,3 @@ export async function submitSitterFeedback(input: SitterFeedbackInput) {
   if (error) throw error;
   return data as string;
 }
-
-export async function sendSitterFeedbackNotification(requestId: string) {
-  const { error } = await requireSupabase().functions.invoke("send-sitting-notification", {
-    body: { event: "sitter_feedback_submitted", requestId },
-  });
-  if (error) throw error;
-}

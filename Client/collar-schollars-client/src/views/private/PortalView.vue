@@ -1,20 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { authProfile, authRole, refreshProfile } from "@/lib/auth";
+import { computed, onMounted, ref } from "vue";
+import { authProfile, authRole } from "@/lib/auth";
 import { requireSupabase } from "@/lib/supabase";
+import UsPhoneField from "@/components/common/UsPhoneField.vue";
+import { formatUsPhone, isValidUsPhone } from "@/lib/usPhone";
 import { listPortalLinks, listPortalSections } from "@/services/portalResources";
 import type { PortalLink, PortalSection } from "@/types/app";
-import UsPhoneField from "@/components/common/UsPhoneField.vue";
-import { isValidUsPhone } from "@/lib/usPhone";
 
 const sections = ref<PortalSection[]>([]);
 const links = ref<PortalLink[]>([]);
 const loading = ref(true);
 const savingPhone = ref(false);
 const errorMessage = ref("");
+const phone = ref("");
 const phoneError = ref("");
 const phoneNotice = ref("");
-const phone = ref(authProfile.value?.phone ?? "");
 const roleLabel = computed(() => {
   const labels = {
     master: "Master",
@@ -26,35 +26,8 @@ const roleLabel = computed(() => {
 });
 const sitterRoles = ["master", "raiser", "sitter"];
 
-watch(authProfile, (profile) => {
-  phone.value = profile?.phone ?? "";
-});
-
 function linksFor(sectionId: string) {
   return links.value.filter((link) => link.section_id === sectionId);
-}
-
-async function savePhone() {
-  phoneError.value = "";
-  phoneNotice.value = "";
-  if (!isValidUsPhone(phone.value)) {
-    phoneError.value = "Enter a 10-digit U.S. phone number in the displayed format.";
-    return;
-  }
-
-  savingPhone.value = true;
-  try {
-    const { error } = await requireSupabase().rpc("set_profile_phone", {
-      p_phone: phone.value.trim(),
-    });
-    if (error) throw error;
-    await refreshProfile();
-    phoneNotice.value = "Phone number saved.";
-  } catch (error) {
-    phoneError.value = error instanceof Error ? error.message : "Could not save your phone number.";
-  } finally {
-    savingPhone.value = false;
-  }
 }
 
 async function loadResources() {
@@ -71,8 +44,45 @@ async function loadResources() {
   }
 }
 
+async function loadPhone() {
+  phoneError.value = "";
+  try {
+    const { data, error } = await requireSupabase().rpc("get_my_profile_phone");
+    if (error) throw error;
+    phone.value = formatUsPhone(data ?? "");
+  } catch (error) {
+    phoneError.value =
+      error instanceof Error ? error.message : "Could not load your phone number.";
+  }
+}
+
+async function savePhone() {
+  phoneError.value = "";
+  phoneNotice.value = "";
+  if (phone.value && !isValidUsPhone(phone.value)) {
+    phoneError.value = "Enter a 10-digit U.S. phone number in the displayed format.";
+    return;
+  }
+  savingPhone.value = true;
+  try {
+    const { error } = await requireSupabase().rpc("set_my_profile_phone", {
+      p_phone: phone.value.trim(),
+    });
+    if (error) throw error;
+    phoneNotice.value = phone.value.trim()
+      ? "Phone number saved."
+      : "Phone number cleared.";
+  } catch (error) {
+    phoneError.value =
+      error instanceof Error ? error.message : "Could not save your phone number.";
+  } finally {
+    savingPhone.value = false;
+  }
+}
+
 onMounted(() => {
   void loadResources();
+  void loadPhone();
 });
 </script>
 
@@ -150,15 +160,15 @@ onMounted(() => {
         <div>
           <h2>Contact information</h2>
           <p>
-            Add a phone number before requesting or accepting a sitting. Your number is shared
-            with the people involved in that request by email.
+            A phone number is optional. Your email and any number you add are shown to the sitter
+            and assigned Raisers only after a sitting is accepted.
           </p>
         </div>
         <form class="contact-form" @submit.prevent="savePhone">
           <UsPhoneField
             v-model="phone"
-            :hide-details="phoneError ? false : 'auto'"
-            hint="Your phone number is shared with the people involved in sitting requests."
+            label="Phone number (optional)"
+            hint="Enter 10 digits. This number is only shared after a sitting is accepted."
           />
           <v-btn type="submit" color="primary" :loading="savingPhone">
             Save phone
@@ -188,26 +198,16 @@ onMounted(() => {
           :key="section.id"
           class="resource-card"
           variant="flat"
+          :to="{ name: 'portal-resource', params: { slug: section.slug } }"
         >
           <div class="card-icon"><v-icon icon="mdi-book-open-page-variant" /></div>
           <h2>{{ section.title }}</h2>
           <p v-if="section.summary" class="section-summary">{{ section.summary }}</p>
-          <p v-if="section.body" class="section-body">{{ section.body }}</p>
-          <div v-if="linksFor(section.id).length" class="resource-links">
-            <a
-              v-for="link in linksFor(section.id)"
-              :key="link.id"
-              :href="link.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="resource-link"
-            >
-              <span class="link-copy">
-                <strong>{{ link.title }}</strong>
-                <small v-if="link.description">{{ link.description }}</small>
-              </span>
-              <v-icon icon="mdi-open-in-new" size="18" />
-            </a>
+          <div class="resource-card-footer">
+            <span>{{ linksFor(section.id).length }} resource links</span>
+            <span class="view-resource"
+              >View information <v-icon icon="mdi-arrow-right" size="18"
+            /></span>
           </div>
         </v-card>
       </div>
@@ -251,6 +251,33 @@ h1 {
   line-height: 1.05;
 }
 
+.contact-card {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: #fff;
+}
+
+.contact-card h2 {
+  color: var(--color-heading);
+  font-size: 1.2rem;
+  font-weight: 750;
+}
+
+.contact-card p {
+  margin-top: 6px;
+  color: var(--color-muted);
+  line-height: 1.6;
+}
+
+.contact-form {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
 .hero-copy > p:not(.eyebrow) {
   margin-top: 16px;
   color: var(--color-muted);
@@ -288,33 +315,6 @@ h1 {
   background: #104f89 !important;
 }
 
-.contact-card {
-  display: grid;
-  gap: 16px;
-  padding: 24px;
-  border: 1px solid var(--color-border);
-  border-radius: 20px;
-  background: #fff;
-}
-
-.contact-card h2 {
-  color: var(--color-heading);
-  font-size: 1.2rem;
-  font-weight: 750;
-}
-
-.contact-card p {
-  margin-top: 6px;
-  color: var(--color-muted);
-  line-height: 1.6;
-}
-
-.contact-form {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
 .resource-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -322,11 +322,24 @@ h1 {
 }
 
 .resource-card {
+  display: flex;
+  min-height: 220px;
+  flex-direction: column;
   padding: clamp(22px, 3vw, 32px);
   border: 1px solid var(--color-border);
   border-radius: 20px;
   background: #fff;
   box-shadow: var(--color-shadow);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 150ms ease,
+    transform 150ms ease;
+}
+
+.resource-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-border-hover);
 }
 
 .card-icon {
@@ -355,56 +368,23 @@ h1 {
   line-height: 1.55;
 }
 
-.section-body {
-  margin-top: 12px;
-  color: var(--color-text);
-  line-height: 1.7;
-  white-space: pre-line;
-}
-
-.resource-links {
-  display: grid;
-  gap: 8px;
-  margin-top: 20px;
-}
-
-.resource-link {
+.resource-card-footer {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  color: var(--color-heading);
-  background: var(--color-background-soft);
-  text-decoration: none;
-  transition:
-    border-color 150ms ease,
-    background 150ms ease,
-    transform 150ms ease;
-}
-
-.resource-link:hover {
-  transform: translateY(-1px);
-  border-color: var(--color-border-hover);
-  background: var(--color-background-mute);
-}
-
-.link-copy {
-  display: grid;
-  gap: 3px;
-}
-
-.link-copy strong {
-  color: var(--color-accent);
-  font-size: 0.95rem;
-}
-
-.link-copy small {
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 20px;
   color: var(--color-muted);
-  font-size: 0.82rem;
-  line-height: 1.45;
+  font-size: 0.88rem;
+}
+
+.view-resource {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-accent);
+  font-weight: 700;
 }
 
 .loading-state,
@@ -429,12 +409,12 @@ h1 {
     flex-direction: column-reverse;
   }
 
-  .contact-form {
-    flex-direction: column;
-  }
-
   .resource-grid {
     grid-template-columns: 1fr;
+  }
+
+  .contact-form {
+    flex-direction: column;
   }
 }
 </style>

@@ -12,10 +12,10 @@ const emit = defineEmits<{
 
 const dateValue = ref("");
 const timeValue = ref("");
-let lastEmittedValue = props.modelValue;
+let lastEmittedValue: string | undefined;
 const timeOptions = computed(() =>
   Array.from({ length: 96 }, (_, index) => {
-    const hour = Math.floor(index / 4);
+    const hour = (Math.floor(index / 4) + 6) % 24;
     const minute = (index % 4) * 15;
     const value = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
     const title = new Intl.DateTimeFormat("en-US", {

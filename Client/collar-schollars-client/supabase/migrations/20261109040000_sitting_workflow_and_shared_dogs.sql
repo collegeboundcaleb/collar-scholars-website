@@ -759,11 +759,6 @@ begin
 end;
 $$;
 
-alter table public.notification_deliveries
-  drop constraint notification_deliveries_event_check,
-  add constraint notification_deliveries_event_check
-    check (event in ('request_created', 'request_decided', 'request_canceled', 'request_completed'));
-
 revoke all on function public.create_availability_block(uuid, timestamptz, timestamptz, boolean) from public;
 revoke all on function public.update_availability_block(uuid, timestamptz, timestamptz, boolean) from public;
 revoke all on function public.delete_availability_block(uuid) from public;

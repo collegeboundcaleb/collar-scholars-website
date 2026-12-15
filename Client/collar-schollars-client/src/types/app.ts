@@ -6,7 +6,6 @@ export interface Profile {
   user_id: string;
   email: string;
   display_name: string;
-  phone: string;
   role: AppRole;
 }
 
@@ -76,6 +75,13 @@ export interface SittingRequest {
   canceled_by: string | null;
 }
 
+export interface RaiserContact {
+  user_id: string;
+  name: string;
+  email: string;
+  phone: string;
+}
+
 export interface RequestWithDetails extends SittingRequest {
   dog_name: string;
   dog_id: string;
@@ -91,6 +97,9 @@ export interface RequestWithDetails extends SittingRequest {
   decided_by_name: string | null;
   completed_by_name: string | null;
   canceled_by_name: string | null;
+  sitter_email: string | null;
+  sitter_phone: string | null;
+  raiser_contacts: RaiserContact[];
 }
 
 export interface Dog {

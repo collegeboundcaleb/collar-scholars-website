@@ -8,6 +8,7 @@ import LoginView from "../views/public/LoginView.vue";
 import AccessDeniedView from "../views/AccessDeniedView.vue";
 import OfficerView from "../views/private/OfficerView.vue";
 import PortalView from "../views/private/PortalView.vue";
+import PortalResourceView from "../views/private/PortalResourceView.vue";
 import PortalManageView from "../views/private/PortalManageView.vue";
 import DogFeedbackView from "../views/private/DogFeedbackView.vue";
 import { authProfile, authUser, initializeAuth, refreshProfile } from "@/lib/auth";
@@ -22,6 +23,9 @@ declare module "vue-router" {
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  scrollBehavior(_to, _from, savedPosition) {
+    return savedPosition ?? { top: 0 };
+  },
   routes: [
     { path: "/", name: "home", component: HomeView },
     { path: "/involved", name: "involved", component: InvolvedView },
@@ -34,6 +38,12 @@ const router = createRouter({
       path: "/portal",
       name: "portal",
       component: PortalView,
+      meta: { roles: ["master", "raiser", "sitter", "member"] },
+    },
+    {
+      path: "/portal/resources/:slug",
+      name: "portal-resource",
+      component: PortalResourceView,
       meta: { roles: ["master", "raiser", "sitter", "member"] },
     },
     {
