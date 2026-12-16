@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { authRole, authUser } from '@/lib/auth'
 import {
@@ -14,6 +14,7 @@ import {
   deleteRaiserPhoto,
   listAllRaiserCards,
   MAX_RAISER_BIO_LENGTH,
+  saveAlumniCardRaisers,
   saveRaiserCard,
   uploadRaiserPhoto,
   type RaiserCardInput,
@@ -34,7 +35,6 @@ const editDialog = ref(false)
 const feedbackDetailsDialog = ref(false)
 const editingFeedback = ref<SitterFeedback | null>(null)
 const photoFile = ref<File | null>(null)
-const previewUrl = ref('')
 const cardRaiserUserIds = ref<string[]>([])
 const feedbackDetailsForm = reactive({ sittingDate: '', volunteerHours: 0 })
 
@@ -71,7 +71,10 @@ const dogCards = computed(() =>
     : [],
 )
 const currentCard = computed(
-  () => dogCards.value.find((card) => card.category === 'current') ?? null,
+  () =>
+    dogCards.value.find((card) => card.category === 'current') ??
+    dogCards.value.find((card) => card.category === 'alumni') ??
+    null,
 )
 const isMaster = computed(() => authRole.value === 'master')
 const canEditSittingDetails = computed(
@@ -141,10 +144,8 @@ function openCardEditor() {
           dog_name: currentDog.value?.name ?? '',
         },
   )
-  cardRaiserUserIds.value = !card && isMaster.value ? [...assignedRaiserUserIds] : []
+  cardRaiserUserIds.value = isMaster.value ? [...assignedRaiserUserIds] : []
   photoFile.value = null
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
-  previewUrl.value = ''
   errorMessage.value = ''
   successMessage.value = ''
   editDialog.value = true
@@ -170,8 +171,6 @@ function syncCardRaiserNames(userIds: string[]) {
 function handlePhotoChange(selection: File | File[] | null) {
   const file = Array.isArray(selection) ? (selection[0] ?? null) : selection
   photoFile.value = file
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
-  previewUrl.value = file ? URL.createObjectURL(file) : ''
 }
 
 async function saveCard() {
@@ -179,11 +178,11 @@ async function saveCard() {
   if (!card && !isMaster.value) return
   errorMessage.value = ''
   successMessage.value = ''
-  const assignmentDog = !card
+  const assignmentDog = isMaster.value
     ? managedDogs.value.find((dog) => dog.id === currentDog.value?.id)
     : undefined
-  if (!card && (!assignmentDog || !cardRaiserUserIds.value.length)) {
-    errorMessage.value = 'Select at least one Raiser account for this dog’s card.'
+  if (isMaster.value && !assignmentDog) {
+    errorMessage.value = 'Could not find this dog in the managed dog list.'
     return
   }
   if (cardForm.bio.length > MAX_RAISER_BIO_LENGTH) {
@@ -215,13 +214,22 @@ async function saveCard() {
     }
 
     const photoPath = photoFile.value
-      ? await uploadRaiserPhoto(photoFile.value)
+      ? isMaster.value
+        ? await uploadRaiserPhoto(photoFile.value, {
+            replacePath: cardForm.photo_path ?? undefined,
+          })
+        : await uploadRaiserPhoto(photoFile.value, {
+            raiserUserId: authUser.value?.id ?? '',
+            replacePath: cardForm.photo_path ?? undefined,
+          })
       : cardForm.photo_path
     uploadedPhotoPath = photoFile.value ? photoPath : null
     const savedCard = await saveRaiserCard(
       {
         ...cardForm,
-        raiser_user_id: !card ? (selectedRaiserUserIds[0] ?? null) : cardForm.raiser_user_id,
+        raiser_user_id: isMaster.value
+          ? (selectedRaiserUserIds[0] ?? null)
+          : cardForm.raiser_user_id,
         dog_name: card?.dog_name ?? currentDog.value?.name ?? cardForm.dog_name,
         category: card?.category ?? 'current',
         instagram_url: cardForm.instagram_url?.trim() || null,
@@ -231,8 +239,19 @@ async function saveCard() {
       card?.id,
     )
     cardSaved = true
+    if (savedCard.category === 'alumni' && isMaster.value) {
+      await saveAlumniCardRaisers(savedCard.id, selectedRaiserUserIds)
+    }
     if (assignmentDog) assignmentDog.raiser_user_ids = selectedRaiserUserIds
-    if (uploadedPhotoPath && oldPhotoPath && oldPhotoPath !== uploadedPhotoPath) {
+    const canDeleteOldPhoto =
+      isMaster.value ||
+      Boolean(authUser.value?.id && oldPhotoPath?.startsWith(`${authUser.value.id}/`))
+    if (
+      uploadedPhotoPath &&
+      oldPhotoPath &&
+      oldPhotoPath !== uploadedPhotoPath &&
+      canDeleteOldPhoto
+    ) {
       try {
         await deleteRaiserPhoto(oldPhotoPath)
       } catch {
@@ -258,7 +277,7 @@ async function saveCard() {
         message = `${message} The Raiser assignments could not be restored: ${rollbackMessage}`
       }
     }
-    if (uploadedPhotoPath && !cardSaved) {
+    if (uploadedPhotoPath && uploadedPhotoPath !== oldPhotoPath && !cardSaved) {
       try {
         await deleteRaiserPhoto(uploadedPhotoPath)
       } catch {
@@ -353,9 +372,6 @@ watch(
   { immediate: true },
 )
 
-onUnmounted(() => {
-  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
-})
 </script>
 
 <template>
@@ -519,7 +535,7 @@ onUnmounted(() => {
       </template>
     </v-container>
 
-    <v-dialog v-model="editDialog" max-width="720">
+    <v-dialog v-model="editDialog" max-width="720" scrollable>
       <v-card class="edit-card">
         <v-card-title>
           {{
@@ -535,7 +551,7 @@ onUnmounted(() => {
             variant="outlined"
           />
           <v-select
-            v-if="!currentCard && isMaster"
+            v-if="isMaster"
             v-model="cardRaiserUserIds"
             label="Assigned Raiser accounts"
             :items="
@@ -544,12 +560,12 @@ onUnmounted(() => {
                 value: raiser.user_id,
               }))
             "
-            hint="All selected co-Raisers can manage this dog's requests and edit this card."
+            hint="Optional. Assigned Raisers can manage this dog's access and edit its card."
             persistent-hint
-            required
             multiple
             chips
             closable-chips
+            clearable
             variant="outlined"
             @update:model-value="syncCardRaiserNames"
           />
@@ -581,7 +597,7 @@ onUnmounted(() => {
             variant="outlined"
           />
           <v-file-input
-            v-if="isMaster"
+            v-if="isMaster || authRole === 'raiser'"
             label="Photo (JPEG, PNG, WebP; up to 10 MB)"
             accept="image/jpeg,image/png,image/webp"
             prepend-icon=""
@@ -589,14 +605,15 @@ onUnmounted(() => {
             variant="outlined"
             @update:model-value="handlePhotoChange"
           />
-          <v-img
-            v-if="previewUrl || currentCard"
-            :src="previewUrl || currentCard?.imageSrc"
-            :alt="`${currentDog?.name} profile preview`"
-            max-height="240"
-            cover
-            class="photo-preview"
-          />
+          <p v-if="isMaster || authRole === 'raiser'" class="photo-hint">
+            {{
+              photoFile
+                ? 'A new photo is selected and will replace the current one when saved.'
+                : currentCard
+                  ? 'The current photo stays in place unless you upload a replacement.'
+                  : 'Choose a photo to add to this card.'
+            }}
+          </p>
           <v-checkbox
             v-if="isMaster"
             v-model="cardForm.published"
@@ -711,6 +728,9 @@ h1 {
 .dog-card,
 .profile-card,
 .edit-card {
+  display: flex;
+  max-height: min(90vh, 900px);
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: 18px;
@@ -792,9 +812,16 @@ h1 {
   white-space: pre-line;
 }
 
-.photo-preview {
-  margin: 8px 0 18px;
-  border-radius: 12px;
+.edit-card :deep(.v-card-text) {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.photo-hint {
+  margin: -8px 0 16px;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
 }
 
 .empty-state {

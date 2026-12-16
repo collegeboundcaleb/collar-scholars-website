@@ -8,6 +8,7 @@ import {
   deleteRaiserPhoto,
   listAllRaiserCards,
   MAX_RAISER_BIO_LENGTH,
+  saveAlumniCardRaisers,
   saveRaiserCard,
   uploadRaiserPhoto,
   type RaiserCardInput,
@@ -27,6 +28,7 @@ const tab = ref<OfficerTab>(
 const router = useRouter()
 const cards = ref<RaiserCard[]>([])
 const profiles = ref<Profile[]>([])
+const profileSearch = ref('')
 const managedDogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([])
 const dogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([])
 const roleChanges = reactive<Record<string, AppRole>>({})
@@ -68,6 +70,14 @@ function emptyCard(): RaiserCardInput {
 }
 
 const cardForm = reactive<RaiserCardInput>(emptyCard())
+const filteredProfiles = computed(() => {
+  const query = profileSearch.value.trim().toLowerCase()
+  if (!query) return profiles.value
+
+  return profiles.value.filter((profile) =>
+    `${profile.display_name ?? ''} ${profile.email}`.toLowerCase().includes(query),
+  )
+})
 const raiserOptions = computed(() =>
   profiles.value
     .filter((profile) => profile.role === 'raiser')
@@ -78,7 +88,7 @@ const raiserOptions = computed(() =>
 )
 
 async function loadCards() {
-  cards.value = await listAllRaiserCards()
+  cards.value = await listAllRaiserCards(true)
 }
 
 async function loadProfiles() {
@@ -183,11 +193,6 @@ async function saveDog() {
     errorMessage.value = "Enter the dog's name."
     return
   }
-  if (dogForm.active && dogForm.raiser_user_ids.length === 0) {
-    errorMessage.value = 'Assign at least one Raiser before activating this dog.'
-    return
-  }
-
   saving.value = true
   let dogSaved = false
   const previousDogName =
@@ -201,7 +206,7 @@ async function saveDog() {
     })
     dogSaved = true
     await loadCards()
-    await syncCurrentRaiserCardNames(dogForm.name, dogForm.raiser_user_ids, previousDogName)
+    await syncDogRaiserCard(dogForm.name, dogForm.raiser_user_ids, previousDogName)
     successMessage.value = `${dogForm.name.trim()} saved with ${dogForm.raiser_user_ids.length} assigned Raiser(s).`
     resetDogForm()
     await loadDogs()
@@ -241,10 +246,11 @@ function editCard(card: RaiserCard) {
   const dog = managedDogs.value.find(
     (entry) => entry.name.trim().toLowerCase() === card.dog_name.trim().toLowerCase(),
   )
-  cardRaiserUserIds.value =
-    card.category === 'current'
-      ? [...(dog?.raiser_user_ids ?? (card.raiser_user_id ? [card.raiser_user_id] : []))]
-      : []
+  cardRaiserUserIds.value = [
+    ...(dog?.raiser_user_ids ??
+      card.raiser_user_ids ??
+      (card.raiser_user_id ? [card.raiser_user_id] : [])),
+  ]
   if (card.category === 'current' && cardRaiserUserIds.value.length) {
     syncCardRaiserNames(cardRaiserUserIds.value)
   }
@@ -291,29 +297,30 @@ function syncCardRaisersForDog(dogName: string | null) {
   syncCardRaiserNames(dog?.raiser_user_ids ?? [])
 }
 
-function handleCardCategoryChange(category: RaiserCardInput['category']) {
-  if (category === 'current') syncCardRaisersForDog(cardForm.dog_name)
+function handleCardCategoryChange() {
+  syncCardRaisersForDog(cardForm.dog_name)
 }
 
-async function syncCurrentRaiserCardNames(
+async function syncDogRaiserCard(
   dogName: string,
   userIds: string[],
   previousDogName = dogName,
 ) {
-  const card = cards.value.find(
-    (entry) =>
-      entry.category === 'current' &&
-      [dogName, previousDogName].some(
-        (name) => entry.dog_name.trim().toLowerCase() === name.trim().toLowerCase(),
-      ),
+  const matchingCards = cards.value.filter((entry) =>
+    [dogName, previousDogName].some(
+      (name) => entry.dog_name.trim().toLowerCase() === name.trim().toLowerCase(),
+    ),
   )
+  const card =
+    matchingCards.find((entry) => entry.category === 'current') ??
+    matchingCards.find((entry) => entry.category === 'alumni')
   const raisersName = getRaiserNames(userIds)
-  if (!card || !raisersName) return
+  if (!card) return
 
   await saveRaiserCard(
     {
-      raiser_user_id: userIds[0] ?? card.raiser_user_id,
-      raisers_name: raisersName,
+      raiser_user_id: userIds[0] ?? null,
+      raisers_name: raisersName || card.raisers_name,
       dog_name: dogName.trim(),
       date_label: card.date_label,
       bio: card.bio,
@@ -326,6 +333,9 @@ async function syncCurrentRaiserCardNames(
     },
     card.id,
   )
+  if (card.category === 'alumni') {
+    await saveAlumniCardRaisers(card.id, userIds)
+  }
   await loadCards()
 }
 
@@ -333,21 +343,11 @@ async function saveCard() {
   errorMessage.value = ''
   successMessage.value = ''
   const isCurrentCard = cardForm.category === 'current'
-  const assignmentDog = isCurrentCard
-    ? managedDogs.value.find(
-        (dog) => dog.name.trim().toLowerCase() === cardForm.dog_name.trim().toLowerCase(),
-      )
-    : undefined
+  const assignmentDog = managedDogs.value.find(
+    (dog) => dog.name.trim().toLowerCase() === cardForm.dog_name.trim().toLowerCase(),
+  )
   if (isCurrentCard && !assignmentDog) {
     errorMessage.value = 'Select a dog from the managed dog list.'
-    return
-  }
-  if (isCurrentCard && !cardRaiserUserIds.value.length) {
-    errorMessage.value = 'Select at least one Raiser account for this dog.'
-    return
-  }
-  if (!isCurrentCard && !cardForm.raiser_user_id) {
-    errorMessage.value = 'Select a Raiser account for this card.'
     return
   }
   if (cardForm.bio.length > MAX_RAISER_BIO_LENGTH) {
@@ -378,7 +378,9 @@ async function saveCard() {
     }
 
     const photoPath = photoFile.value
-      ? await uploadRaiserPhoto(photoFile.value)
+      ? await uploadRaiserPhoto(photoFile.value, {
+          replacePath: cardForm.photo_path ?? undefined,
+        })
       : cardForm.photo_path
     uploadedPhotoPath = photoFile.value ? photoPath : null
     const savedCard = await saveRaiserCard(
@@ -386,7 +388,7 @@ async function saveCard() {
         ...cardForm,
         raiser_user_id: isCurrentCard
           ? (selectedRaiserUserIds[0] ?? null)
-          : cardForm.raiser_user_id || null,
+          : (selectedRaiserUserIds[0] ?? null),
         instagram_url: normalizeOptionalUrl(cardForm.instagram_url ?? ''),
         facebook_url: normalizeOptionalUrl(cardForm.facebook_url ?? ''),
         photo_path: photoPath,
@@ -394,6 +396,9 @@ async function saveCard() {
       editingCardId.value ?? undefined,
     )
     cardSaved = true
+    if (!isCurrentCard) {
+      await saveAlumniCardRaisers(savedCard.id, selectedRaiserUserIds)
+    }
     if (assignmentDog) assignmentDog.raiser_user_ids = selectedRaiserUserIds
 
     if (uploadedPhotoPath && oldPhotoPath && oldPhotoPath !== uploadedPhotoPath) {
@@ -410,6 +415,9 @@ async function saveCard() {
     resetForm()
   } catch (error) {
     let message = error instanceof Error ? error.message : 'Could not save this raiser card.'
+    if (cardSaved && cardForm.category === 'alumni') {
+      message = `Card saved, but linked Raiser accounts could not be updated: ${message}`
+    }
     if (assignmentsSaved && !cardSaved && assignmentDog) {
       try {
         await saveManagedDog({
@@ -424,7 +432,7 @@ async function saveCard() {
         message = `${message} The Raiser assignments could not be restored: ${rollbackMessage}`
       }
     }
-    if (uploadedPhotoPath && !cardSaved) {
+    if (uploadedPhotoPath && uploadedPhotoPath !== oldPhotoPath && !cardSaved) {
       try {
         await deleteRaiserPhoto(uploadedPhotoPath)
       } catch {
@@ -567,24 +575,28 @@ onMounted(() => {
                     v-model="cardRaiserUserIds"
                     :items="raiserOptions"
                     label="Assigned Raiser accounts"
-                    hint="Every selected co-Raiser can manage this dog's requests and edit this card."
+                    hint="Optional. Assigned Raisers can manage this dog's requests and edit this card."
                     persistent-hint
-                    required
                     multiple
                     chips
                     closable-chips
+                    clearable
                     variant="outlined"
                     @update:model-value="syncCardRaiserNames"
                   />
                   <v-select
                     v-else
-                    v-model="cardForm.raiser_user_id"
-                    label="Raiser account (required)"
+                    v-model="cardRaiserUserIds"
+                    label="Linked Raiser accounts"
                     :items="raiserOptions"
-                    hint="Alumni cards keep a single account reference."
+                    hint="Assigned Raisers can edit this Alumni card. Select one or more accounts, or leave this blank."
                     persistent-hint
-                    required
+                    multiple
+                    chips
+                    closable-chips
+                    clearable
                     variant="outlined"
+                    @update:model-value="syncCardRaiserNames"
                   />
                   <v-text-field
                     v-model.number="cardForm.sort_order"
@@ -709,48 +721,70 @@ onMounted(() => {
 
             <div v-if="loading && !profiles.length" class="empty-state">Loading accounts…</div>
             <div v-else-if="!profiles.length" class="empty-state">No member accounts yet.</div>
-            <div v-else class="profile-table">
-              <div class="profile-row profile-header">
-                <span>Member</span><span>Role</span><span>Action</span>
+            <div v-else>
+              <v-text-field
+                v-model="profileSearch"
+                label="Search accounts by name or email"
+                prepend-inner-icon="mdi-magnify"
+                clearable
+                hide-details
+                variant="outlined"
+                class="profile-search mb-4"
+              />
+              <div v-if="!filteredProfiles.length" class="empty-state">
+                No accounts match “{{ profileSearch.trim() }}”.
               </div>
-              <div v-for="profile in profiles" :key="profile.user_id" class="profile-row">
-                <div class="profile-copy">
-                  <strong>{{ profile.display_name || 'Member' }}</strong>
-                  <span>{{ profile.email }}</span>
-                  <span
-                    v-if="profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'"
-                  >
-                    Protected primary Master
-                  </span>
+              <div v-else class="profile-table">
+                <div class="profile-row profile-header">
+                  <span>Member</span><span>Role</span><span>Action</span>
                 </div>
-                <v-select
-                  v-model="roleChanges[profile.user_id]"
-                  :items="[
-                    { title: 'Master', value: 'master' },
-                    { title: 'Raiser', value: 'raiser' },
-                    { title: 'Sitter', value: 'sitter' },
-                    { title: 'General Member', value: 'member' },
-                  ]"
-                  density="compact"
-                  hide-details
-                  variant="outlined"
-                  class="role-select"
-                  :disabled="profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'"
-                  :aria-label="`Role for ${profile.email}`"
-                />
-                <div class="member-actions">
-                  <v-btn
-                    color="primary"
-                    variant="tonal"
-                    rounded="pill"
+                <div
+                  v-for="profile in filteredProfiles"
+                  :key="profile.user_id"
+                  class="profile-row"
+                >
+                  <div class="profile-copy">
+                    <strong>{{ profile.display_name || 'Member' }}</strong>
+                    <span>{{ profile.email }}</span>
+                    <span
+                      v-if="
+                        profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'
+                      "
+                    >
+                      Protected primary Master
+                    </span>
+                  </div>
+                  <v-select
+                    v-model="roleChanges[profile.user_id]"
+                    :items="[
+                      { title: 'Master', value: 'master' },
+                      { title: 'Raiser', value: 'raiser' },
+                      { title: 'Sitter', value: 'sitter' },
+                      { title: 'General Member', value: 'member' },
+                    ]"
+                    density="compact"
+                    hide-details
+                    variant="outlined"
+                    class="role-select"
                     :disabled="
-                      roleChanges[profile.user_id] === profile.role ||
                       profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'
                     "
-                    @click="saveRole(profile)"
-                  >
-                    Save role
-                  </v-btn>
+                    :aria-label="`Role for ${profile.email}`"
+                  />
+                  <div class="member-actions">
+                    <v-btn
+                      color="primary"
+                      variant="tonal"
+                      rounded="pill"
+                      :disabled="
+                        roleChanges[profile.user_id] === profile.role ||
+                        profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'
+                      "
+                      @click="saveRole(profile)"
+                    >
+                      Save role
+                    </v-btn>
+                  </div>
                 </div>
               </div>
             </div>
@@ -763,10 +797,11 @@ onMounted(() => {
               <div class="section-heading">
                 <div>
                   <h2>
-                    {{ dogForm.id ? 'Edit dog and Raisers' : 'Add a dog and assign Raisers' }}
+                    {{ dogForm.id ? 'Edit dog and Raisers' : 'Add a dog' }}
                   </h2>
                   <p>
-                    Every active dog needs at least one assigned Raiser. Co-raisers can share a dog.
+                    Raiser assignments are optional. Assign one or more accounts to give Raisers
+                    access to this dog's availability and requests.
                   </p>
                 </div>
                 <v-btn v-if="dogForm.id" variant="text" @click="resetDogForm">New dog</v-btn>
@@ -790,11 +825,12 @@ onMounted(() => {
                       }))
                   "
                   label="Assigned Raiser accounts"
-                  hint="All assigned Raisers can create availability and manage requests for this dog."
+                  hint="Optional. Assigned Raisers can create availability and manage requests."
                   persistent-hint
                   multiple
                   chips
                   closable-chips
+                  clearable
                   variant="outlined"
                 />
                 <v-switch
@@ -824,7 +860,7 @@ onMounted(() => {
               </div>
               <div v-if="loading && !dogs.length" class="empty-state">Loading dogs…</div>
               <div v-else-if="!dogs.length" class="empty-state">
-                No dogs yet. Create one after assigning at least one account the Raiser role.
+                No dogs yet. Create a dog and optionally assign one or more Raiser accounts.
               </div>
               <v-alert v-if="sitterSheetError" type="error" variant="tonal" class="mb-4">
                 {{ sitterSheetError }}

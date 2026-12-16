@@ -47,6 +47,7 @@ export interface RaiserCardRecord {
 
 export interface RaiserCard extends RaiserCardRecord {
   imageSrc: string;
+  raiser_user_ids: string[];
 }
 
 export interface AvailabilityBlock {

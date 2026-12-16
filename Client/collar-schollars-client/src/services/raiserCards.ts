@@ -7,13 +7,13 @@ export const MAX_RAISER_BIO_LENGTH = 1000
 const cardColumns =
   'id,legacy_key,raiser_user_id,raisers_name,dog_name,date_label,bio,photo_path,instagram_url,facebook_url,category,sort_order,published'
 
-function toRaiserCard(record: RaiserCardRecord): RaiserCard {
+function toRaiserCard(record: RaiserCardRecord, raiserUserIds: string[] = []): RaiserCard {
   const imageSrc = record.photo_path
     ? requireSupabase().storage.from('raiser-photos').getPublicUrl(record.photo_path).data.publicUrl
     : ((record.legacy_key ? legacyRaiserImages[record.legacy_key] : undefined) ??
       defaultRaiserImage)
 
-  return { ...record, imageSrc }
+  return { ...record, imageSrc, raiser_user_ids: raiserUserIds }
 }
 
 export async function listPublicRaiserCards() {
@@ -26,10 +26,10 @@ export async function listPublicRaiserCards() {
     .order('dog_name')
 
   if (error) throw error
-  return (data as RaiserCardRecord[]).map(toRaiserCard)
+  return (data as RaiserCardRecord[]).map((record) => toRaiserCard(record))
 }
 
-export async function listAllRaiserCards() {
+export async function listAllRaiserCards(includeAlumniRaiserIds = false) {
   const { data, error } = await requireSupabase()
     .from('raiser_cards')
     .select(cardColumns)
@@ -38,7 +38,38 @@ export async function listAllRaiserCards() {
     .order('dog_name')
 
   if (error) throw error
-  return (data as RaiserCardRecord[]).map(toRaiserCard)
+  const records = data as RaiserCardRecord[]
+  if (!includeAlumniRaiserIds || records.length === 0) {
+    return records.map((record) => toRaiserCard(record))
+  }
+
+  const alumniCards = records.filter((record) => record.category === 'alumni')
+  if (alumniCards.length === 0) {
+    return records.map((record) => toRaiserCard(record))
+  }
+
+  const { data: assignments, error: assignmentsError } = await requireSupabase()
+    .from('raiser_card_raisers')
+    .select('card_id,user_id')
+    .in('card_id', alumniCards.map((record) => record.id))
+  if (assignmentsError) throw assignmentsError
+
+  const userIdsByCard = new Map<string, string[]>()
+  for (const assignment of assignments) {
+    const userIds = userIdsByCard.get(assignment.card_id) ?? []
+    userIds.push(assignment.user_id)
+    userIdsByCard.set(assignment.card_id, userIds)
+  }
+
+  return records.map((record) =>
+    toRaiserCard(
+      record,
+      record.category === 'alumni'
+        ? (userIdsByCard.get(record.id) ??
+            (record.raiser_user_id ? [record.raiser_user_id] : []))
+        : [],
+    ),
+  )
 }
 
 export type RaiserCardInput = Omit<
@@ -60,19 +91,36 @@ export async function saveRaiserCard(input: RaiserCardInput, id?: string) {
   return toRaiserCard(data as RaiserCardRecord)
 }
 
-export async function uploadRaiserPhoto(file: File) {
+export async function saveAlumniCardRaisers(cardId: string, raiserUserIds: string[]) {
+  const { error } = await requireSupabase().rpc('replace_alumni_card_raisers', {
+    p_card_id: cardId,
+    p_raiser_user_ids: raiserUserIds,
+  })
+  if (error) throw error
+}
+
+export async function uploadRaiserPhoto(
+  file: File,
+  options?: { raiserUserId?: string; replacePath?: string },
+) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
     throw new Error('Choose a JPEG, PNG, or WebP image.')
   }
   if (!file.size || file.size > 10 * 1024 * 1024) {
     throw new Error('Images must be larger than 0 bytes and no more than 10 MB.')
   }
+  if (options?.raiserUserId === '') {
+    throw new Error('Sign in again before uploading a card photo.')
+  }
 
   const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1]
-  const path = `${crypto.randomUUID()}.${extension}`
+  const path =
+    options?.replacePath ??
+    `${options?.raiserUserId ? `${options.raiserUserId}/` : ''}${crypto.randomUUID()}.${extension}`
+  const upsert = Boolean(options?.replacePath)
   const { error } = await requireSupabase()
     .storage.from('raiser-photos')
-    .upload(path, file, { cacheControl: '3600', upsert: false })
+    .upload(path, file, { cacheControl: upsert ? '0' : '3600', upsert })
 
   if (error) throw error
   return path

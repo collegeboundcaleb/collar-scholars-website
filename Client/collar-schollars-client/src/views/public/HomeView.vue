@@ -2,8 +2,6 @@
 import { computed } from 'vue'
 import { usePublicPageContent } from '@/composables/usePublicPageContent'
 import { defaultHomePageContent } from '@/services/publicPageContent'
-import groupPic from '../../assets/images/groupPicture.jpg'
-import aboutPic from '../../assets/images/about-pic.png'
 
 const { content, errorMessage } = usePublicPageContent('home')
 const home = computed(() => content.value.home ?? defaultHomePageContent)
@@ -23,7 +21,7 @@ function isExternal(url: string) {
       {{ errorMessage }}
     </v-alert>
     <v-img
-      :src="home.heroImageUrl || groupPic"
+      :src="home.heroImageUrl || undefined"
       cover
       position="center 35%"
       class="d-flex align-center justify-center text-center text-white hero-bg"
@@ -63,7 +61,7 @@ function isExternal(url: string) {
       <v-row align="center" justify="start" class="about-row px-0">
         <v-col cols="12" md="6" class="about-photo-column">
           <v-img
-            :src="home.aboutImageUrl || aboutPic"
+            :src="home.aboutImageUrl || undefined"
             alt="Collar Scholars members with a service dog in training"
             aspect-ratio="1.31"
             cover
