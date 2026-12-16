@@ -49,6 +49,27 @@ export async function createAvailabilityBlock(input: {
   if (error) throw error;
 }
 
+export async function createRecurringAvailabilityBlocks(input: {
+  dogId: string;
+  occurrences: Array<{ startsAt: string; endsAt: string }>;
+  highPriority: boolean;
+}) {
+  const { error } = await requireSupabase().rpc("create_recurring_availability_blocks", {
+    p_dog_id: input.dogId,
+    p_occurrences: input.occurrences.map((occurrence) => ({
+      starts_at: occurrence.startsAt,
+      ends_at: occurrence.endsAt,
+    })),
+    p_high_priority: input.highPriority,
+  });
+  if (error?.code === "23P01") {
+    throw new Error(
+      "One or more dates overlap existing availability for this dog. No dates were added.",
+    );
+  }
+  if (error) throw error;
+}
+
 export async function updateAvailabilityBlock(
   blockId: string,
   input: { startsAt: string; endsAt: string; highPriority: boolean },

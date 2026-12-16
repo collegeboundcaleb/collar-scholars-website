@@ -14,6 +14,7 @@ import {
   cancelSittingRequest,
   completeSittingRequest,
   createAvailabilityBlock,
+  createRecurringAvailabilityBlocks,
   createSittingRequest,
   decideSittingRequest,
   deleteAvailabilityBlock,
@@ -64,6 +65,8 @@ const availabilityForm = reactive({
   startsAt: '',
   endsAt: '',
   highPriority: false,
+  repeatWeekly: false,
+  repeatUntil: '',
 })
 const requestForm = reactive({ startsAt: '', endsAt: '' })
 const completionForm = reactive({ startsAt: '', endsAt: '' })
@@ -385,6 +388,8 @@ function resetAvailabilityForm() {
     startsAt: '',
     endsAt: '',
     highPriority: false,
+    repeatWeekly: false,
+    repeatUntil: '',
   })
   editingBlockId.value = null
 }
@@ -413,6 +418,48 @@ function openRequestDialog(interval: OpenInterval) {
   requestDialog.value = true
 }
 
+function buildWeeklyOccurrences() {
+  const firstDate = availabilityForm.startsAt.slice(0, 10)
+  const endDate = availabilityForm.endsAt.slice(0, 10)
+  if (!firstDate || !endDate || firstDate !== endDate) {
+    throw new Error('For a weekly schedule, choose the same date for Start and End.')
+  }
+  if (!availabilityForm.repeatUntil || availabilityForm.repeatUntil < firstDate) {
+    throw new Error('Choose a repeat-through date on or after the first sitting date.')
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(availabilityForm.repeatUntil)) {
+    throw new Error('Choose a valid repeat-through date.')
+  }
+
+  const dates: string[] = []
+  const currentDate = new Date(`${firstDate}T00:00:00Z`)
+  const finalDate = new Date(`${availabilityForm.repeatUntil}T00:00:00Z`)
+  if (
+    !Number.isFinite(currentDate.getTime()) ||
+    !Number.isFinite(finalDate.getTime()) ||
+    finalDate.toISOString().slice(0, 10) !== availabilityForm.repeatUntil
+  ) {
+    throw new Error('Choose a valid repeat-through date.')
+  }
+  while (currentDate <= finalDate) {
+    if (dates.length === 104) {
+      throw new Error('A weekly schedule can include at most 104 occurrences (two years).')
+    }
+    dates.push(currentDate.toISOString().slice(0, 10))
+    currentDate.setUTCDate(currentDate.getUTCDate() + 7)
+  }
+
+  return dates.map((date) => {
+    const startsAt = `${date}T${availabilityForm.startsAt.slice(11, 16)}`
+    const endsAt = `${date}T${availabilityForm.endsAt.slice(11, 16)}`
+    validateTimeRange(startsAt, endsAt)
+    return {
+      startsAt: fromLocalDateTime(startsAt),
+      endsAt: fromLocalDateTime(endsAt),
+    }
+  })
+}
+
 async function saveAvailability() {
   errorMessage.value = ''
   noticeMessage.value = ''
@@ -430,6 +477,13 @@ async function saveAvailability() {
     if (editingBlockId.value) {
       await updateAvailabilityBlock(editingBlockId.value, input)
       noticeMessage.value = 'Availability updated.'
+    } else if (availabilityForm.repeatWeekly) {
+      const occurrences = buildWeeklyOccurrences()
+      await createRecurringAvailabilityBlocks({
+        ...input,
+        occurrences,
+      })
+      noticeMessage.value = `Created ${occurrences.length} weekly availability slots.`
     } else {
       await createAvailabilityBlock(input)
       noticeMessage.value = 'Availability posted.'
@@ -1281,6 +1335,24 @@ onUnmounted(() => {
             <QuarterHourDateTimeField v-model="availabilityForm.endsAt" label="End" />
           </div>
           <v-checkbox
+            v-if="!editingBlockId"
+            v-model="availabilityForm.repeatWeekly"
+            label="Repeat weekly"
+            color="primary"
+            hide-details
+          />
+          <v-text-field
+            v-if="availabilityForm.repeatWeekly && !editingBlockId"
+            v-model="availabilityForm.repeatUntil"
+            label="Repeat through (inclusive)"
+            type="date"
+            :min="availabilityForm.startsAt.slice(0, 10)"
+            hint="Uses the weekday and Central Time hours selected above. Choose the same date for Start and End."
+            persistent-hint
+            required
+            variant="outlined"
+          />
+          <v-checkbox
             v-model="availabilityForm.highPriority"
             label="Mark as a priority sitting need"
             color="primary"
@@ -1291,7 +1363,11 @@ onUnmounted(() => {
           <v-spacer />
           <v-btn variant="text" @click="availabilityDialog = false">Cancel</v-btn>
           <v-btn color="primary" rounded="pill" :loading="saving" @click="saveAvailability">
-            Save availability
+            {{
+              availabilityForm.repeatWeekly && !editingBlockId
+                ? 'Create weekly schedule'
+                : 'Save availability'
+            }}
           </v-btn>
         </v-card-actions>
       </v-card>
