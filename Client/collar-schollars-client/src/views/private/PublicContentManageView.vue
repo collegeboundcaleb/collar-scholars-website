@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, toRaw } from 'vue'
+import { computed, nextTick, onMounted, ref, toRaw } from 'vue'
 import {
   deletePublicPageMedia,
   defaultPublicPages,
@@ -82,8 +82,13 @@ function newHomeRole(): HomePageRole {
   return { id: makeId('role'), title: '', description: '' }
 }
 
-function addSection() {
-  content.value.sections.push(newSection())
+async function addSection() {
+  const section = newSection()
+  content.value.sections.push(section)
+  await nextTick()
+  document
+    .getElementById(`section-editor-${section.id}`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function addHomeRole() {
@@ -581,6 +586,7 @@ onMounted(() => {
           <v-card
             v-for="(section, index) in content.sections"
             :key="section.id"
+            :id="`section-editor-${section.id}`"
             class="section-editor"
             variant="flat"
           >
@@ -758,6 +764,7 @@ h1 {
   padding: 18px;
   border: 1px solid var(--color-border);
   border-radius: 14px;
+  scroll-margin-top: 96px;
 }
 
 .section-editor-heading {
