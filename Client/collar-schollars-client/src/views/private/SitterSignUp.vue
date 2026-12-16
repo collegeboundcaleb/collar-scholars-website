@@ -28,12 +28,16 @@ import {
 import { listMyFeedbackRequestIds, submitSitterFeedback } from '@/services/sitterFeedback'
 
 type SheetTab = 'available' | 'my-requests' | 'received'
+type RaiserAvailabilityView = 'finder' | 'manage'
 
 const blocks = ref<AvailabilityBlock[]>([])
 const requests = ref<RequestWithDetails[]>([])
 const reservations = ref<ReservedInterval[]>([])
 const dogs = ref<Dog[]>([])
 const tab = ref<SheetTab>('available')
+const raiserAvailabilityView = ref<RaiserAvailabilityView>('finder')
+const availabilityDogFilter = ref('all')
+const availabilityDateFilter = ref('all')
 const loading = ref(true)
 const saving = ref(false)
 const errorMessage = ref('')
@@ -111,6 +115,12 @@ function getCentralParts(date: Date) {
   }
 }
 
+function getCentralDateKey(dateTime: string) {
+  const { year, month, day } = getCentralParts(new Date(dateTime))
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${year}-${pad(month)}-${pad(day)}`
+}
+
 const role = computed(() => authProfile.value?.role ?? null)
 const isRaiser = computed(() => role.value === 'raiser')
 const isMaster = computed(() => role.value === 'master')
@@ -132,6 +142,65 @@ const blocksWithAvailability = computed(() =>
     }))
     .filter((entry) => entry.intervals.length > 0 || canManage.value),
 )
+const sitterSlots = computed(() =>
+  blocksWithAvailability.value
+    .flatMap((entry) =>
+      entry.intervals.map((interval) => ({
+        block: entry.block,
+        interval,
+      })),
+    )
+    .sort(
+      (a, b) =>
+        a.interval.startsAt.localeCompare(b.interval.startsAt) ||
+        a.interval.endsAt.localeCompare(b.interval.endsAt) ||
+        a.block.dog_name.localeCompare(b.block.dog_name),
+    ),
+)
+const sitterDogOptions = computed(() => {
+  const dogNames = new Map<string, string>()
+  for (const slot of sitterSlots.value) {
+    dogNames.set(slot.block.dog_id, slot.block.dog_name)
+  }
+  return [
+    { title: 'All dogs', value: 'all' },
+    ...[...dogNames.entries()]
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([value, title]) => ({ title, value })),
+  ]
+})
+const sitterDateOptions = computed(() => {
+  const dates = [...new Set(sitterSlots.value.map((slot) => getCentralDateKey(slot.interval.startsAt)))]
+  return [
+    { title: 'All upcoming dates', value: 'all' },
+    ...dates.map((value) => ({
+      title: formatDate(`${value}T12:00:00.000Z`),
+      value,
+    })),
+  ]
+})
+const filteredSitterSlots = computed(() =>
+  sitterSlots.value.filter(
+    (slot) =>
+      (availabilityDogFilter.value === 'all' ||
+        slot.block.dog_id === availabilityDogFilter.value) &&
+      (availabilityDateFilter.value === 'all' ||
+        getCentralDateKey(slot.interval.startsAt) === availabilityDateFilter.value),
+  ),
+)
+const groupedSitterSlots = computed(() => {
+  const groups = new Map<
+    string,
+    { dateKey: string; slots: (typeof filteredSitterSlots.value)[number][] }
+  >()
+  for (const slot of filteredSitterSlots.value) {
+    const dateKey = getCentralDateKey(slot.interval.startsAt)
+    const group = groups.get(dateKey) ?? { dateKey, slots: [] }
+    group.slots.push(slot)
+    groups.set(dateKey, group)
+  }
+  return [...groups.values()]
+})
 const myRequests = computed(() =>
   requests.value.filter((request) => request.sitter_user_id === authUser.value?.id),
 )
@@ -160,6 +229,22 @@ function formatDate(dateTime: string) {
     year: 'numeric',
     timeZone: 'America/Chicago',
   }).format(new Date(dateTime))
+}
+
+function formatOpenDuration(startsAt: string, endsAt: string) {
+  const minutes = Math.round(
+    (new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000,
+  )
+  const hours = Math.floor(minutes / 60)
+  const remainingMinutes = minutes % 60
+  if (!hours) return `${minutes} min open`
+  if (!remainingMinutes) return `${hours} hr${hours === 1 ? '' : 's'} open`
+  return `${hours} hr${hours === 1 ? '' : 's'} ${remainingMinutes} min open`
+}
+
+function clearAvailabilityFilters() {
+  availabilityDogFilter.value = 'all'
+  availabilityDateFilter.value = 'all'
 }
 
 function formatDateTime(dateTime: string) {
@@ -926,10 +1011,140 @@ onUnmounted(() => {
               </div>
             </div>
           </section>
+          <section v-if="isRaiser" class="availability-view-switch">
+            <div>
+              <strong>Availability view</strong>
+              <p>Browse open times or manage the blocks you’ve posted.</p>
+            </div>
+            <v-btn-toggle
+              v-model="raiserAvailabilityView"
+              color="primary"
+              mandatory
+              divided
+              class="availability-view-toggle"
+            >
+              <v-btn value="finder" prepend-icon="mdi-view-agenda-outline">Browse times</v-btn>
+              <v-btn value="manage" prepend-icon="mdi-pencil-outline">Manage schedule</v-btn>
+            </v-btn-toggle>
+          </section>
           <div v-if="loading" class="empty-state">Loading availability…</div>
           <div v-else-if="!blocksWithAvailability.length" class="empty-state">
             No open sitting times right now. Check back later.
           </div>
+          <section
+            v-else-if="isSitter || (isRaiser && raiserAvailabilityView === 'finder')"
+            class="availability-finder"
+          >
+            <header class="finder-heading">
+              <div>
+                <p class="finder-eyebrow">Sitter schedule</p>
+                <h2>Find a time that works</h2>
+                <p>Every open window is sorted by date and time across all dogs.</p>
+              </div>
+              <div class="finder-summary">
+                <strong>{{ filteredSitterSlots.length }}</strong>
+                <span>
+                  open {{ filteredSitterSlots.length === 1 ? 'window' : 'windows' }}
+                  <template v-if="groupedSitterSlots.length">
+                    · {{ groupedSitterSlots.length }}
+                    {{ groupedSitterSlots.length === 1 ? 'date' : 'dates' }}
+                  </template>
+                </span>
+              </div>
+            </header>
+
+            <div class="finder-filters">
+              <v-select
+                v-model="availabilityDogFilter"
+                :items="sitterDogOptions"
+                label="Dog"
+                variant="outlined"
+                density="comfortable"
+                hide-details
+              />
+              <v-select
+                v-model="availabilityDateFilter"
+                :items="sitterDateOptions"
+                label="Date"
+                variant="outlined"
+                density="comfortable"
+                hide-details
+              />
+              <v-btn
+                v-if="availabilityDogFilter !== 'all' || availabilityDateFilter !== 'all'"
+                variant="text"
+                prepend-icon="mdi-filter-remove-outline"
+                class="clear-filters"
+                @click="clearAvailabilityFilters"
+              >
+                Clear filters
+              </v-btn>
+            </div>
+
+            <div v-if="!filteredSitterSlots.length" class="finder-empty">
+              <v-icon icon="mdi-calendar-search-outline" size="32" />
+              <strong>No open times match those filters.</strong>
+              <span>Try another dog or date to see more options.</span>
+            </div>
+
+            <div v-else class="finder-days">
+              <section
+                v-for="group in groupedSitterSlots"
+                :key="group.dateKey"
+                class="finder-day"
+              >
+                <header class="finder-day-heading">
+                  <div>
+                    <p>Available on</p>
+                    <h3>{{ formatDate(`${group.dateKey}T12:00:00.000Z`) }}</h3>
+                  </div>
+                  <span class="day-count">
+                    {{ group.slots.length }} {{ group.slots.length === 1 ? 'window' : 'windows' }}
+                  </span>
+                </header>
+
+                <div class="finder-slot-list">
+                  <article
+                    v-for="slot in group.slots"
+                    :key="`${slot.block.id}-${slot.interval.startsAt}-${slot.interval.endsAt}`"
+                    class="finder-slot"
+                  >
+                    <div class="slot-time">
+                      <strong>{{ formatTime(slot.interval.startsAt) }}</strong>
+                      <span>to</span>
+                      <strong>{{ formatTime(slot.interval.endsAt) }}</strong>
+                      <small>
+                        {{ formatOpenDuration(slot.interval.startsAt, slot.interval.endsAt) }}
+                      </small>
+                    </div>
+                    <div class="slot-dog">
+                      <div>
+                        <h4>{{ slot.block.dog_name }}</h4>
+                        <p>
+                          {{
+                            myDogIds.has(slot.block.dog_id)
+                              ? 'Your assigned dog'
+                              : 'Open for a sitting'
+                          }}
+                        </p>
+                      </div>
+                      <span v-if="slot.block.high_priority" class="priority-pill">Priority</span>
+                    </div>
+                    <v-btn
+                      v-if="!myDogIds.has(slot.block.dog_id)"
+                      color="primary"
+                      rounded="pill"
+                      prepend-icon="mdi-calendar-check-outline"
+                      class="slot-request"
+                      @click="openRequestDialog(slot.interval)"
+                    >
+                      Request time
+                    </v-btn>
+                  </article>
+                </div>
+              </section>
+            </div>
+          </section>
           <div v-else class="availability-list">
             <article
               v-for="entry in blocksWithAvailability"
@@ -1728,6 +1943,241 @@ h1 {
   gap: 16px;
 }
 
+.availability-finder {
+  display: grid;
+  gap: 22px;
+  margin-bottom: 20px;
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px solid var(--color-border);
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(244, 201, 93, 0.13), transparent 25rem),
+    #fff;
+  box-shadow: 0 12px 30px rgba(20, 43, 69, 0.06);
+}
+
+.availability-view-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: #fff;
+}
+
+.availability-view-switch strong {
+  color: var(--color-heading);
+}
+
+.availability-view-switch p {
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 0.86rem;
+}
+
+.availability-view-toggle {
+  flex: 0 0 auto;
+}
+
+.finder-heading,
+.finder-day-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.finder-eyebrow {
+  margin-bottom: 5px;
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.finder-heading h2 {
+  font-size: clamp(1.45rem, 3vw, 1.9rem);
+}
+
+.finder-heading p:not(.finder-eyebrow) {
+  margin-top: 6px;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
+.finder-summary {
+  display: grid;
+  flex: 0 0 auto;
+  justify-items: center;
+  min-width: 100px;
+  padding: 10px 16px;
+  border: 1px solid rgba(20, 43, 69, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.finder-summary strong {
+  color: var(--color-heading);
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+
+.finder-summary span {
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.finder-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: rgba(248, 250, 252, 0.82);
+}
+
+.finder-filters :deep(.v-input) {
+  min-width: 0;
+}
+
+.clear-filters {
+  white-space: nowrap;
+}
+
+.finder-days {
+  display: grid;
+  gap: 20px;
+}
+
+.finder-day {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: #fff;
+}
+
+.finder-day-heading {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-border);
+  background: #f8fafc;
+}
+
+.finder-day-heading p {
+  margin-bottom: 3px;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.finder-day-heading h3 {
+  color: var(--color-heading);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.day-count {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #eaf2fa;
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.finder-slot-list {
+  display: grid;
+  padding: 0 16px;
+}
+
+.finder-slot {
+  display: grid;
+  grid-template-columns: minmax(165px, 0.75fr) minmax(150px, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 4px;
+}
+
+.finder-slot + .finder-slot {
+  border-top: 1px solid #edf1f5;
+}
+
+.slot-time {
+  display: grid;
+  grid-template-columns: max-content 22px max-content;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.slot-time strong {
+  color: var(--color-heading);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.slot-time > span {
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.slot-time small {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-size: 0.77rem;
+}
+
+.slot-dog {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.slot-dog h4 {
+  overflow-wrap: anywhere;
+  color: var(--color-heading);
+  font-size: 0.98rem;
+  font-weight: 800;
+}
+
+.slot-dog p {
+  margin-top: 3px;
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+
+.slot-request {
+  justify-self: end;
+}
+
+.finder-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 38px 18px;
+  border: 1px dashed var(--color-border);
+  border-radius: 16px;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.finder-empty strong {
+  color: var(--color-heading);
+}
+
 .sitter-sheet-manager {
   display: grid;
   gap: 16px;
@@ -1897,6 +2347,57 @@ h1 {
 }
 
 @media (max-width: 600px) {
+  .availability-view-switch {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .availability-view-toggle {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .finder-heading,
+  .finder-day-heading {
+    align-items: flex-start;
+  }
+
+  .finder-summary {
+    min-width: 78px;
+    padding: 8px 10px;
+  }
+
+  .finder-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .clear-filters {
+    justify-self: start;
+  }
+
+  .finder-day-heading {
+    padding: 14px;
+  }
+
+  .finder-slot-list {
+    padding: 0 14px;
+  }
+
+  .finder-slot {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+
+  .slot-dog {
+    grid-row: 2;
+  }
+
+  .slot-request {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
   .availability-request {
     align-items: flex-start;
     flex-direction: column;
