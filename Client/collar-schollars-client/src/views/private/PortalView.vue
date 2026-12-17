@@ -77,7 +77,7 @@ async function savePhone() {
 
 onMounted(() => {
   void loadResources()
-  void loadPhone()
+  if (authRole.value !== 'master') void loadPhone()
 })
 </script>
 
@@ -205,7 +205,7 @@ onMounted(() => {
     </v-container>
 
     <v-container class="resource-container pb-16" max-width="1200">
-      <v-card class="contact-card mb-8" variant="flat">
+      <v-card v-if="authRole !== 'master'" class="contact-card mb-8" variant="flat">
         <div>
           <h2>Contact information</h2>
           <p>
@@ -340,11 +340,20 @@ h1 {
 }
 
 .master-tools-container {
-  padding-top: 0;
+  margin-bottom: 24px;
+  padding: clamp(18px, 2.5vw, 28px) !important;
+  border: 1px solid #d9e6f2;
+  border-radius: 24px;
+  background: linear-gradient(135deg, #edf5fc, #f7fafd);
+  box-shadow: 0 12px 30px rgba(16, 47, 82, 0.07);
 }
 
 .master-tools-heading {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
+}
+
+.master-tools-heading .eyebrow {
+  color: var(--color-accent);
 }
 
 .master-tools-heading h2 {
@@ -362,46 +371,57 @@ h1 {
 
 .master-tools-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .tool-card {
   display: grid;
   align-content: start;
-  gap: 22px;
-  padding: clamp(20px, 3vw, 28px);
-  border: 1px solid var(--color-border);
-  border-radius: 18px;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid #dce7f1;
+  border-radius: 16px;
   background: #fff;
-  box-shadow: var(--color-shadow);
+  box-shadow: 0 4px 14px rgba(16, 47, 82, 0.035);
+  transition:
+    transform 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.tool-card:hover {
+  transform: translateY(-2px);
+  border-color: #f2c65d;
+  background: #fffefa;
 }
 
 .tool-card-heading {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: 10px;
 }
 
 .tool-card-heading h3 {
   color: var(--color-heading);
-  font-size: 1.12rem;
+  font-size: 1rem;
   font-weight: 750;
 }
 
 .tool-card-heading p {
-  margin-top: 4px;
+  margin-top: 3px;
   color: var(--color-muted);
-  line-height: 1.5;
+  font-size: 0.84rem;
+  line-height: 1.45;
 }
 
 .tool-icon {
   display: grid;
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   flex: 0 0 auto;
   place-items: center;
-  border-radius: 13px;
+  border-radius: 11px;
   color: var(--color-accent);
   background: var(--color-background-mute);
 }
@@ -409,12 +429,14 @@ h1 {
 .tool-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
 .tool-actions :deep(.v-btn) {
-  min-height: 42px;
+  min-height: 38px;
+  width: 100%;
   color: var(--color-heading);
+  font-size: 0.84rem;
   letter-spacing: 0;
   text-transform: none;
 }
@@ -540,12 +562,20 @@ h1 {
     grid-template-columns: 1fr;
   }
 
-  .master-tools-grid {
-    grid-template-columns: 1fr;
-  }
-
   .contact-form {
     flex-direction: column;
+  }
+}
+
+@media (max-width: 1000px) {
+  .master-tools-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .master-tools-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>
