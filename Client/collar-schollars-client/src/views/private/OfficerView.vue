@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { authUser, refreshProfile } from '@/lib/auth'
 import { requireSupabase } from '@/lib/supabase'
-import type { AppRole, Profile, RaiserCard } from '@/types/app'
+import type { AppRole, MemberAccount, Profile, RaiserCard } from '@/types/app'
 import {
   deleteRaiserPhoto,
   listAllRaiserCards,
@@ -22,13 +22,19 @@ import {
 
 type OfficerTab = 'cards' | 'members' | 'dogs'
 const route = useRoute()
+const profilesPerPage = 10
 const tab = ref<OfficerTab>(
   route.query.tab === 'dogs' ? 'dogs' : route.query.tab === 'members' ? 'members' : 'cards',
 )
 const router = useRouter()
 const cards = ref<RaiserCard[]>([])
-const profiles = ref<Profile[]>([])
+const profiles = ref<MemberAccount[]>([])
 const profileSearch = ref('')
+const archivedMemberView = ref(false)
+const memberPage = ref(1)
+const memberSort = ref<'last_visited' | 'name'>('last_visited')
+const memberSortDescending = ref(true)
+const updatingProfileId = ref<string | null>(null)
 const managedDogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([])
 const dogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([])
 const roleChanges = reactive<Record<string, AppRole>>({})
@@ -72,12 +78,35 @@ function emptyCard(): RaiserCardInput {
 const cardForm = reactive<RaiserCardInput>(emptyCard())
 const filteredProfiles = computed(() => {
   const query = profileSearch.value.trim().toLowerCase()
-  if (!query) return profiles.value
-
-  return profiles.value.filter((profile) =>
-    `${profile.display_name ?? ''} ${profile.email}`.toLowerCase().includes(query),
+  const visibleProfiles = profiles.value.filter(
+    (profile) => isProfileArchived(profile) === archivedMemberView.value,
   )
+
+  return visibleProfiles
+    .filter(
+      (profile) =>
+        !query || `${profile.display_name ?? ''} ${profile.email}`.toLowerCase().includes(query),
+    )
+    .sort((left, right) => compareProfiles(left, right))
 })
+const archivedProfileCount = computed(
+  () => profiles.value.filter((profile) => isProfileArchived(profile)).length,
+)
+const pagedProfiles = computed(() =>
+  filteredProfiles.value.slice(
+    (memberPage.value - 1) * profilesPerPage,
+    memberPage.value * profilesPerPage,
+  ),
+)
+const memberPageCount = computed(() =>
+  Math.max(1, Math.ceil(filteredProfiles.value.length / profilesPerPage)),
+)
+const firstVisibleMember = computed(
+  () => (filteredProfiles.value.length ? (memberPage.value - 1) * profilesPerPage + 1 : 0),
+)
+const lastVisibleMember = computed(() =>
+  Math.min(memberPage.value * profilesPerPage, filteredProfiles.value.length),
+)
 const raiserOptions = computed(() =>
   profiles.value
     .filter((profile) => profile.role === 'raiser')
@@ -87,6 +116,10 @@ const raiserOptions = computed(() =>
     })),
 )
 
+watch([profileSearch, archivedMemberView, memberSort, memberSortDescending], () => {
+  memberPage.value = 1
+})
+
 async function loadCards() {
   cards.value = await listAllRaiserCards(true)
 }
@@ -94,13 +127,112 @@ async function loadCards() {
 async function loadProfiles() {
   const { data, error } = await requireSupabase()
     .from('profiles')
-    .select('user_id,email,display_name,role')
-    .order('created_at')
+    .select(
+      'user_id,email,display_name,role,created_at,last_visited_at,archived_at,archive_reason,archive_exempt_until',
+    )
   if (error) throw error
 
-  profiles.value = data as Profile[]
+  profiles.value = data as MemberAccount[]
   for (const profile of profiles.value) {
     roleChanges[profile.user_id] = profile.role
+  }
+}
+
+function isProfileArchived(profile: MemberAccount) {
+  if (profile.role === 'master') return false
+  if (profile.archived_at) return true
+
+  const activityBaseline = Math.max(
+    new Date(profile.last_visited_at ?? profile.created_at).getTime(),
+    profile.archive_exempt_until ? new Date(profile.archive_exempt_until).getTime() : 0,
+  )
+  return activityBaseline <= Date.now() - 30 * 24 * 60 * 60 * 1000
+}
+
+function compareProfiles(left: MemberAccount, right: MemberAccount) {
+  if (memberSort.value === 'name') {
+    const nameOrder = (left.display_name || left.email).localeCompare(
+      right.display_name || right.email,
+      undefined,
+      { sensitivity: 'base' },
+    )
+    return memberSortDescending.value ? -nameOrder : nameOrder
+  }
+
+  const leftVisited = left.last_visited_at ? new Date(left.last_visited_at).getTime() : null
+  const rightVisited = right.last_visited_at ? new Date(right.last_visited_at).getTime() : null
+  if (leftVisited === null && rightVisited !== null) return 1
+  if (leftVisited !== null && rightVisited === null) return -1
+  if (leftVisited === null || rightVisited === null) {
+    return (left.display_name || left.email).localeCompare(right.display_name || right.email)
+  }
+  const visitOrder = memberSortDescending.value
+    ? rightVisited - leftVisited
+    : leftVisited - rightVisited
+  return visitOrder || left.email.localeCompare(right.email)
+}
+
+function sortMembersBy(key: 'last_visited' | 'name') {
+  if (memberSort.value === key) {
+    memberSortDescending.value = !memberSortDescending.value
+  } else {
+    memberSort.value = key
+    memberSortDescending.value = key === 'last_visited'
+  }
+}
+
+function profileSortIcon(key: 'last_visited' | 'name') {
+  if (memberSort.value !== key) return 'mdi-swap-vertical'
+  return memberSortDescending.value ? 'mdi-sort-descending' : 'mdi-sort-ascending'
+}
+
+function formatLastVisited(lastVisitedAt: string | null) {
+  if (!lastVisitedAt) return 'Never signed in'
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'America/Chicago',
+  }).format(new Date(lastVisitedAt))
+}
+
+function archiveReasonLabel(profile: MemberAccount) {
+  return profile.archive_reason === 'manual'
+    ? 'Archived by an officer'
+    : 'Archived after 30 days inactive'
+}
+
+async function setProfileArchiveStatus(profile: MemberAccount, archived: boolean) {
+  if (
+    archived &&
+    !window.confirm(
+      `Archive ${profile.display_name || profile.email}? This keeps their role and dog assignments unchanged.`,
+    )
+  ) {
+    return
+  }
+
+  errorMessage.value = ''
+  successMessage.value = ''
+  updatingProfileId.value = profile.user_id
+  try {
+    const { error } = await requireSupabase().rpc('set_profile_archive_status', {
+      p_user_id: profile.user_id,
+      p_archived: archived,
+    })
+    if (error) throw error
+    await loadProfiles()
+    memberPage.value = 1
+    successMessage.value = archived
+      ? `${profile.display_name || profile.email} was archived.`
+      : `${profile.display_name || profile.email} was reinstated.`
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : 'Could not update this account’s archive status.'
+  } finally {
+    updatingProfileId.value = null
   }
 }
 
@@ -722,6 +854,33 @@ onMounted(() => {
             <div v-if="loading && !profiles.length" class="empty-state">Loading accounts…</div>
             <div v-else-if="!profiles.length" class="empty-state">No member accounts yet.</div>
             <div v-else>
+              <div class="member-view-toolbar">
+                <div>
+                  <h3>{{ archivedMemberView ? 'Archived accounts' : 'Active accounts' }}</h3>
+                  <p v-if="archivedMemberView">
+                    Accounts are archived manually or after 30 days without a sign-in. Reinstating
+                    does not change roles or dog assignments.
+                  </p>
+                  <p v-else>
+                    Last visited updates during portal activity (at most every 15 minutes).
+                    Accounts archive after 30 days of inactivity.
+                  </p>
+                </div>
+                <v-btn
+                  :prepend-icon="
+                    archivedMemberView ? 'mdi-account-arrow-left' : 'mdi-archive-outline'
+                  "
+                  variant="outlined"
+                  @click="archivedMemberView = !archivedMemberView"
+                >
+                  {{
+                    archivedMemberView
+                      ? 'Back to active accounts'
+                      : `See archived (${archivedProfileCount})`
+                  }}
+                </v-btn>
+              </div>
+
               <v-text-field
                 v-model="profileSearch"
                 label="Search accounts by name or email"
@@ -732,61 +891,136 @@ onMounted(() => {
                 class="profile-search mb-4"
               />
               <div v-if="!filteredProfiles.length" class="empty-state">
-                No accounts match “{{ profileSearch.trim() }}”.
+                {{
+                  profileSearch.trim()
+                    ? `No ${archivedMemberView ? 'archived' : 'active'} accounts match “${profileSearch.trim()}”.`
+                    : `No ${archivedMemberView ? 'archived' : 'active'} accounts to show.`
+                }}
               </div>
-              <div v-else class="profile-table">
-                <div class="profile-row profile-header">
-                  <span>Member</span><span>Role</span><span>Action</span>
-                </div>
-                <div
-                  v-for="profile in filteredProfiles"
-                  :key="profile.user_id"
-                  class="profile-row"
-                >
-                  <div class="profile-copy">
-                    <strong>{{ profile.display_name || 'Member' }}</strong>
-                    <span>{{ profile.email }}</span>
-                    <span
-                      v-if="
-                        profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'
+              <template v-else>
+                <div class="profile-table">
+                  <div class="profile-row profile-header">
+                    <button
+                      type="button"
+                      class="profile-sort"
+                      :aria-sort="
+                        memberSort === 'name'
+                          ? memberSortDescending
+                            ? 'descending'
+                            : 'ascending'
+                          : 'none'
                       "
+                      @click="sortMembersBy('name')"
                     >
-                      Protected primary Master
-                    </span>
+                      Member <v-icon :icon="profileSortIcon('name')" size="small" />
+                    </button>
+                    <button
+                      type="button"
+                      class="profile-sort"
+                      :aria-sort="
+                        memberSort === 'last_visited'
+                          ? memberSortDescending
+                            ? 'descending'
+                            : 'ascending'
+                          : 'none'
+                      "
+                      @click="sortMembersBy('last_visited')"
+                    >
+                      Last visited <v-icon :icon="profileSortIcon('last_visited')" size="small" />
+                    </button>
+                    <span>Role</span>
+                    <span>Actions</span>
                   </div>
-                  <v-select
-                    v-model="roleChanges[profile.user_id]"
-                    :items="[
-                      { title: 'Master', value: 'master' },
-                      { title: 'Raiser', value: 'raiser' },
-                      { title: 'Sitter', value: 'sitter' },
-                      { title: 'General Member', value: 'member' },
-                    ]"
-                    density="compact"
-                    hide-details
-                    variant="outlined"
-                    class="role-select"
-                    :disabled="
-                      profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'
-                    "
-                    :aria-label="`Role for ${profile.email}`"
-                  />
-                  <div class="member-actions">
-                    <v-btn
-                      color="primary"
-                      variant="tonal"
-                      rounded="pill"
+                  <div
+                    v-for="profile in pagedProfiles"
+                    :key="profile.user_id"
+                    class="profile-row"
+                  >
+                    <div class="profile-copy">
+                      <strong>{{ profile.display_name || 'Member' }}</strong>
+                      <span>{{ profile.email }}</span>
+                      <span
+                        v-if="
+                          profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'
+                        "
+                      >
+                        Protected primary Master
+                      </span>
+                    </div>
+                    <div class="profile-last-visited">
+                      <strong>{{ formatLastVisited(profile.last_visited_at) }}</strong>
+                      <span v-if="archivedMemberView">{{ archiveReasonLabel(profile) }}</span>
+                    </div>
+                    <v-select
+                      v-model="roleChanges[profile.user_id]"
+                      :items="[
+                        { title: 'Master', value: 'master' },
+                        { title: 'Raiser', value: 'raiser' },
+                        { title: 'Sitter', value: 'sitter' },
+                        { title: 'General Member', value: 'member' },
+                      ]"
+                      density="compact"
+                      hide-details
+                      variant="outlined"
+                      class="role-select"
                       :disabled="
-                        roleChanges[profile.user_id] === profile.role ||
                         profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'
                       "
-                      @click="saveRole(profile)"
-                    >
-                      Save role
-                    </v-btn>
+                      :aria-label="`Role for ${profile.email}`"
+                    />
+                    <div class="member-actions">
+                      <v-btn
+                        color="primary"
+                        variant="tonal"
+                        rounded="pill"
+                        :disabled="
+                          roleChanges[profile.user_id] === profile.role ||
+                          profile.email.toLowerCase() === 'sponsor.collarscholarsuark@gmail.com'
+                        "
+                        @click="saveRole(profile)"
+                      >
+                        Save role
+                      </v-btn>
+                      <v-btn
+                        v-if="archivedMemberView"
+                        color="primary"
+                        variant="outlined"
+                        rounded="pill"
+                        :loading="updatingProfileId === profile.user_id"
+                        :disabled="profile.role === 'master'"
+                        @click="setProfileArchiveStatus(profile, false)"
+                      >
+                        Reinstate
+                      </v-btn>
+                      <v-btn
+                        v-else
+                        color="error"
+                        variant="text"
+                        rounded="pill"
+                        :loading="updatingProfileId === profile.user_id"
+                        :disabled="profile.role === 'master'"
+                        @click="setProfileArchiveStatus(profile, true)"
+                      >
+                        Archive
+                      </v-btn>
+                    </div>
                   </div>
                 </div>
-              </div>
+                <div class="member-pagination">
+                  <span>
+                    Showing {{ firstVisibleMember }}–{{ lastVisibleMember }} of
+                    {{ filteredProfiles.length }}
+                  </span>
+                  <v-pagination
+                    v-if="memberPageCount > 1"
+                    v-model="memberPage"
+                    :length="memberPageCount"
+                    :total-visible="5"
+                    density="comfortable"
+                    rounded="circle"
+                  />
+                </div>
+              </template>
             </div>
           </section>
         </v-window-item>
@@ -1172,9 +1406,45 @@ h1 {
   display: grid;
 }
 
+.member-view-toolbar,
+.member-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.member-view-toolbar {
+  margin-bottom: 18px;
+}
+
+.member-view-toolbar h3 {
+  color: var(--color-heading);
+  font-size: 1.05rem;
+  font-weight: 750;
+}
+
+.member-view-toolbar p {
+  max-width: 720px;
+  margin-top: 5px;
+  color: var(--color-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.member-pagination {
+  margin-top: 14px;
+  color: var(--color-muted);
+  font-size: 0.84rem;
+}
+
 .profile-row {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(150px, 200px) 130px;
+  grid-template-columns:
+    minmax(190px, 1.3fr)
+    minmax(175px, 0.95fr)
+    minmax(145px, 0.8fr)
+    minmax(205px, 1.2fr);
   align-items: center;
   gap: 16px;
   padding: 14px 0;
@@ -1189,13 +1459,50 @@ h1 {
   text-transform: uppercase;
 }
 
+.profile-sort {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+.profile-sort:hover {
+  color: var(--color-heading);
+}
+
+.profile-last-visited {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.profile-last-visited strong {
+  color: var(--color-heading);
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.profile-last-visited span {
+  color: var(--color-muted);
+  font-size: 0.78rem;
+}
+
 .role-select {
   min-width: 0;
 }
 
 .member-actions {
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 @media (max-width: 900px) {
@@ -1214,6 +1521,22 @@ h1 {
   .sitter-sheet-admin-actions {
     grid-column: 1 / -1;
     justify-content: flex-start;
+  }
+
+  .profile-row {
+    grid-template-columns: minmax(0, 1.2fr) minmax(150px, 0.8fr);
+  }
+
+  .profile-row > :nth-child(3) {
+    grid-column: 1;
+  }
+
+  .profile-row > :nth-child(4) {
+    grid-column: 2;
+  }
+
+  .profile-header {
+    display: none;
   }
 }
 
@@ -1236,16 +1559,27 @@ h1 {
   }
 
   .profile-row {
-    grid-template-columns: minmax(0, 1fr) minmax(130px, 160px);
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .profile-row > :last-child {
-    grid-column: 2;
-    justify-self: end;
+  .profile-row > :nth-child(3),
+  .profile-row > :nth-child(4) {
+    grid-column: auto;
   }
 
   .profile-header {
     display: none;
+  }
+
+  .member-view-toolbar,
+  .member-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .member-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .directory-card {

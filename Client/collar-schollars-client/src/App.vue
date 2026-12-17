@@ -1,18 +1,26 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 import { RouterView } from "vue-router";
 import NavBar from "./components/common/NavBar.vue";
 import ContactSection from "./components/common/ContactSection.vue";
 import { initializeAuth } from "@/lib/auth";
+import { startMemberActivityTracking } from "@/lib/memberActivity";
 
 const authInitializationError = ref("");
+let stopActivityTracking: (() => void) | null = null;
 
 onMounted(() => {
-  void initializeAuth().catch((error: unknown) => {
-    authInitializationError.value =
-      error instanceof Error ? error.message : "Could not initialize authentication.";
-  });
+  void initializeAuth()
+    .then(() => {
+      stopActivityTracking = startMemberActivityTracking();
+    })
+    .catch((error: unknown) => {
+      authInitializationError.value =
+        error instanceof Error ? error.message : "Could not initialize authentication.";
+    });
 });
+
+onUnmounted(() => stopActivityTracking?.());
 </script>
 
 <template>

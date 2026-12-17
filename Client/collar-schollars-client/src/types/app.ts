@@ -9,6 +9,14 @@ export interface Profile {
   role: AppRole;
 }
 
+export interface MemberAccount extends Profile {
+  created_at: string;
+  last_visited_at: string | null;
+  archived_at: string | null;
+  archive_reason: "manual" | "inactive" | null;
+  archive_exempt_until: string | null;
+}
+
 export interface PortalSection {
   id: string;
   slug: string;
