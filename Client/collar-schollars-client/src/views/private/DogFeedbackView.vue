@@ -77,6 +77,14 @@ const currentCard = computed(
     null,
 )
 const isMaster = computed(() => authRole.value === 'master')
+const dogDirectorySections = computed(() =>
+  isMaster.value
+    ? [
+        { title: 'Current dogs', dogs: dogs.value.filter((dog) => dog.active) },
+        { title: 'Alumni', dogs: dogs.value.filter((dog) => !dog.active) },
+      ]
+    : [{ title: '', dogs: dogs.value }],
+)
 const canEditSittingDetails = computed(
   () => isMaster.value || (authRole.value === 'raiser' && Boolean(currentDog.value)),
 )
@@ -86,6 +94,11 @@ const roleDescription = computed(() =>
     ? 'Master access: view every dog’s sitting feedback, update sitting details, and manage its public card.'
     : 'View feedback for your assigned dogs, adjust sitting details, and update public card details.',
 )
+
+function dogListLabel(dog: Dog) {
+  if (isMaster.value) return dog.active ? 'Current dog' : 'Alumni'
+  return dog.active ? 'Active dog' : 'Archived dog'
+}
 
 async function loadData() {
   loading.value = true
@@ -383,9 +396,24 @@ watch(
           <h1>{{ currentDog?.name || 'Dogs & sitter feedback' }}</h1>
           <p>{{ roleDescription }}</p>
         </div>
-        <v-btn v-if="currentDog" :to="{ name: 'dog-feedback' }" variant="outlined" rounded="pill">
-          All dogs
-        </v-btn>
+        <div class="page-header-actions">
+          <v-btn
+            v-if="isMaster"
+            to="/portal"
+            variant="text"
+            prepend-icon="mdi-arrow-left"
+          >
+            Back to portal
+          </v-btn>
+          <v-btn
+            v-if="currentDog"
+            :to="{ name: 'dog-feedback' }"
+            variant="outlined"
+            rounded="pill"
+          >
+            All dogs
+          </v-btn>
+        </div>
       </header>
 
       <v-alert v-if="errorMessage" type="error" variant="tonal" class="mb-5">
@@ -397,25 +425,42 @@ watch(
 
       <div v-if="loading" class="empty-state">Loading dog records…</div>
       <template v-else-if="!dogId">
-        <div v-if="!dogs.length" class="empty-state">No dogs are assigned to your account.</div>
-        <div v-else class="dog-grid">
-          <v-card
-            v-for="dog in dogs"
-            :key="dog.id"
-            class="dog-card"
-            :to="{ name: 'dog-feedback', params: { dogId: dog.id } }"
-            variant="flat"
+        <div v-if="!dogs.length && !isMaster" class="empty-state">
+          No dogs are assigned to your account.
+        </div>
+        <div v-else class="dog-sections">
+          <section
+            v-for="section in dogDirectorySections"
+            :key="section.title || 'assigned-dogs'"
+            class="dog-directory-section"
           >
-            <div class="dog-card-copy">
-              <span class="eyebrow">{{ dog.active ? 'Active dog' : 'Archived dog' }}</span>
-              <h2>{{ dog.name }}</h2>
-              <p>
-                {{ feedback.filter((entry) => entry.dog_id === dog.id).length }}
-                sitter feedback form(s)
-              </p>
+            <header v-if="section.title" class="dog-section-heading">
+              <h2>{{ section.title }}</h2>
+              <span>{{ section.dogs.length }} {{ section.dogs.length === 1 ? 'dog' : 'dogs' }}</span>
+            </header>
+            <div v-if="section.dogs.length" class="dog-grid">
+              <v-card
+                v-for="dog in section.dogs"
+                :key="dog.id"
+                class="dog-card"
+                :to="{ name: 'dog-feedback', params: { dogId: dog.id } }"
+                variant="flat"
+              >
+                <div class="dog-card-copy">
+                  <span class="eyebrow">{{ dogListLabel(dog) }}</span>
+                  <h2>{{ dog.name }}</h2>
+                  <p>
+                    {{ feedback.filter((entry) => entry.dog_id === dog.id).length }}
+                    sitter feedback form(s)
+                  </p>
+                </div>
+                <v-icon icon="mdi-chevron-right" size="24" />
+              </v-card>
             </div>
-            <v-icon icon="mdi-chevron-right" size="24" />
-          </v-card>
+            <div v-else-if="isMaster" class="empty-state dog-section-empty">
+              No {{ section.title === 'Alumni' ? 'alumni' : 'current' }} dogs to show.
+            </div>
+          </section>
         </div>
       </template>
       <template v-else-if="currentDog">
@@ -690,6 +735,14 @@ watch(
   margin-bottom: 28px;
 }
 
+.page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .eyebrow {
   margin-bottom: 8px;
   color: var(--color-accent);
@@ -723,6 +776,41 @@ h1 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.dog-sections {
+  display: grid;
+  gap: 28px;
+}
+
+.dog-directory-section {
+  display: grid;
+  gap: 12px;
+}
+
+.dog-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dog-section-heading h2 {
+  color: var(--color-heading);
+  font-size: clamp(1.2rem, 2.5vw, 1.5rem);
+  font-weight: 750;
+}
+
+.dog-section-heading span {
+  color: var(--color-muted);
+  font-size: 0.86rem;
+}
+
+.dog-section-empty {
+  padding: 20px;
+  border: 1px dashed var(--color-border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.6);
 }
 
 .dog-card,

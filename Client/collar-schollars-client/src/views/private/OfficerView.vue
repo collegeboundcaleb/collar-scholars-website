@@ -694,7 +694,10 @@ onMounted(() => {
           <h1>Officer tools</h1>
           <p>Manage account access and the public raiser directory.</p>
         </div>
-        <v-btn to="/sitter-signup" variant="outlined" rounded="pill">Open sitter sheet</v-btn>
+        <div class="page-header-actions">
+          <v-btn to="/portal" variant="text" prepend-icon="mdi-arrow-left">Back to portal</v-btn>
+          <v-btn to="/sitter-signup" variant="outlined" rounded="pill">Open sitter sheet</v-btn>
+        </div>
       </header>
 
       <v-alert v-if="errorMessage" type="error" variant="tonal" class="mb-5">
@@ -1322,6 +1325,14 @@ onMounted(() => {
 
 .page-header {
   margin-bottom: 30px;
+}
+
+.page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .eyebrow {

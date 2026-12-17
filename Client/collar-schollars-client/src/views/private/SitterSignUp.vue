@@ -893,17 +893,27 @@ onUnmounted(() => {
             Raiser reviews it.
           </p>
         </div>
-        <div class="role-badge">
-          {{ authProfile?.display_name || authProfile?.email }}
-          <span>{{
-            role === 'master'
-              ? 'Master'
-              : role === 'raiser'
-                ? 'Raiser'
-                : role === 'sitter'
-                  ? 'Sitter'
-                  : 'Member'
-          }}</span>
+        <div class="sheet-header-actions">
+          <v-btn
+            v-if="isMaster"
+            to="/portal"
+            variant="text"
+            prepend-icon="mdi-arrow-left"
+          >
+            Back to portal
+          </v-btn>
+          <div class="role-badge">
+            {{ authProfile?.display_name || authProfile?.email }}
+            <span>{{
+              role === 'master'
+                ? 'Master'
+                : role === 'raiser'
+                  ? 'Raiser'
+                  : role === 'sitter'
+                    ? 'Sitter'
+                    : 'Member'
+            }}</span>
+          </div>
         </div>
       </header>
 
@@ -1877,6 +1887,15 @@ onUnmounted(() => {
 
 .sheet-header {
   margin-bottom: 30px;
+}
+
+.sheet-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .eyebrow {
