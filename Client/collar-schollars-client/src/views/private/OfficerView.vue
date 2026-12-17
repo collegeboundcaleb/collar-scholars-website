@@ -35,6 +35,12 @@ const memberPage = ref(1)
 const memberSort = ref<'last_visited' | 'name'>('last_visited')
 const memberSortDescending = ref(true)
 const updatingProfileId = ref<string | null>(null)
+const memberNameDialogOpen = ref(false)
+const editingMemberProfile = ref<MemberAccount | null>(null)
+const memberFirstName = ref('')
+const memberLastName = ref('')
+const memberNameError = ref('')
+const savingMemberName = ref(false)
 const managedDogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([])
 const dogs = ref<Awaited<ReturnType<typeof listManagedDogs>>>([])
 const roleChanges = reactive<Record<string, AppRole>>({})
@@ -233,6 +239,55 @@ async function setProfileArchiveStatus(profile: MemberAccount, archived: boolean
       error instanceof Error ? error.message : 'Could not update this account’s archive status.'
   } finally {
     updatingProfileId.value = null
+  }
+}
+
+function openMemberNameDialog(profile: MemberAccount) {
+  const [firstName = '', ...lastNames] = profile.display_name.trim().split(/\s+/)
+  editingMemberProfile.value = profile
+  memberFirstName.value = firstName
+  memberLastName.value = lastNames.join(' ')
+  memberNameError.value = ''
+  memberNameDialogOpen.value = true
+}
+
+async function saveMemberName() {
+  const profile = editingMemberProfile.value
+  if (!profile) return
+
+  const firstName = memberFirstName.value.trim()
+  const lastName = memberLastName.value.trim()
+  const displayName = [firstName, lastName].filter(Boolean).join(' ')
+  memberNameError.value = ''
+  if (!firstName) {
+    memberNameError.value = 'First name is required.'
+    return
+  }
+  if (displayName.length > 80) {
+    memberNameError.value = 'Keep the first and last name to 80 characters or fewer.'
+    return
+  }
+  if (displayName === profile.display_name) {
+    memberNameDialogOpen.value = false
+    return
+  }
+
+  savingMemberName.value = true
+  try {
+    const { error } = await requireSupabase().rpc('set_member_display_name', {
+      p_user_id: profile.user_id,
+      p_first_name: firstName,
+      p_last_name: lastName || null,
+    })
+    if (error) throw error
+    await loadProfiles()
+    memberNameDialogOpen.value = false
+    successMessage.value = `Updated the displayed name for ${profile.email}.`
+  } catch (error) {
+    memberNameError.value =
+      error instanceof Error ? error.message : 'Could not update this member’s name.'
+  } finally {
+    savingMemberName.value = false
   }
 }
 
@@ -649,6 +704,44 @@ onMounted(() => {
         {{ successMessage }}
       </v-alert>
 
+      <v-dialog v-model="memberNameDialogOpen" max-width="460">
+        <v-card rounded="xl">
+          <form @submit.prevent="saveMemberName">
+            <v-card-title class="pt-6 px-6">
+              Edit {{ editingMemberProfile?.display_name || editingMemberProfile?.email }}’s name
+            </v-card-title>
+            <v-card-text class="px-6">
+              <v-text-field
+                v-model="memberFirstName"
+                label="First name"
+                variant="outlined"
+                maxlength="80"
+                counter="80"
+                autofocus
+                required
+                :error-messages="memberNameError"
+                @update:model-value="memberNameError = ''"
+              />
+              <v-text-field
+                v-model="memberLastName"
+                label="Last name (optional)"
+                variant="outlined"
+                maxlength="80"
+                counter="80"
+                @update:model-value="memberNameError = ''"
+              />
+            </v-card-text>
+            <v-card-actions class="px-6 pb-5">
+              <v-spacer />
+              <v-btn variant="text" :disabled="savingMemberName" @click="memberNameDialogOpen = false">
+                Cancel
+              </v-btn>
+              <v-btn type="submit" color="primary" :loading="savingMemberName">Save name</v-btn>
+            </v-card-actions>
+          </form>
+        </v-card>
+      </v-dialog>
+
       <v-tabs v-model="tab" color="primary" class="officer-tabs">
         <v-tab value="cards">Raiser cards</v-tab>
         <v-tab value="members">Members & roles</v-tab>
@@ -937,7 +1030,17 @@ onMounted(() => {
                     class="profile-row"
                   >
                     <div class="profile-copy">
-                      <strong>{{ profile.display_name || 'Member' }}</strong>
+                      <div class="profile-display-name">
+                        <strong>{{ profile.display_name || 'Member' }}</strong>
+                        <v-btn
+                          icon="mdi-pencil"
+                          variant="text"
+                          density="compact"
+                          size="x-small"
+                          :aria-label="`Edit name for ${profile.display_name || profile.email}`"
+                          @click="openMemberNameDialog(profile)"
+                        />
+                      </div>
                       <span>{{ profile.email }}</span>
                       <span
                         v-if="
@@ -1374,6 +1477,22 @@ h1 {
   color: var(--color-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.profile-display-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.profile-display-name strong {
+  min-width: 0;
+}
+
+.profile-display-name :deep(.v-btn) {
+  flex: 0 0 auto;
+  color: var(--color-accent);
 }
 
 .directory-copy span,

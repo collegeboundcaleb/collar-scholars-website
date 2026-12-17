@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { authProfile, authRole } from '@/lib/auth'
+import { authProfile, authRole, refreshProfile } from '@/lib/auth'
 import { requireSupabase } from '@/lib/supabase'
 import UsPhoneField from '@/components/common/UsPhoneField.vue'
 import { formatUsPhone, isValidUsPhone } from '@/lib/usPhone'
@@ -15,6 +15,11 @@ const errorMessage = ref('')
 const phone = ref('')
 const phoneError = ref('')
 const phoneNotice = ref('')
+const nameDialogOpen = ref(false)
+const firstNameDraft = ref('')
+const lastNameDraft = ref('')
+const displayNameError = ref('')
+const savingDisplayName = ref(false)
 const roleLabel = computed(() => {
   const labels = {
     master: 'Master',
@@ -75,6 +80,51 @@ async function savePhone() {
   }
 }
 
+function openDisplayNameDialog() {
+  const [firstName = '', ...lastNames] = (authProfile.value?.display_name ?? '')
+    .trim()
+    .split(/\s+/)
+  firstNameDraft.value = firstName
+  lastNameDraft.value = lastNames.join(' ')
+  displayNameError.value = ''
+  nameDialogOpen.value = true
+}
+
+async function saveDisplayName() {
+  const firstName = firstNameDraft.value.trim()
+  const lastName = lastNameDraft.value.trim()
+  const displayName = [firstName, lastName].filter(Boolean).join(' ')
+  displayNameError.value = ''
+  if (!firstName) {
+    displayNameError.value = 'First name is required.'
+    return
+  }
+  if (displayName.length > 80) {
+    displayNameError.value = 'Keep your first and last name to 80 characters or fewer.'
+    return
+  }
+  if (displayName === authProfile.value?.display_name) {
+    nameDialogOpen.value = false
+    return
+  }
+
+  savingDisplayName.value = true
+  try {
+    const { error } = await requireSupabase().rpc('set_my_profile_display_name', {
+      p_first_name: firstName,
+      p_last_name: lastName || null,
+    })
+    if (error) throw error
+    await refreshProfile()
+    nameDialogOpen.value = false
+  } catch (error) {
+    displayNameError.value =
+      error instanceof Error ? error.message : 'Could not update your displayed name.'
+  } finally {
+    savingDisplayName.value = false
+  }
+}
+
 onMounted(() => {
   void loadResources()
   if (authRole.value !== 'master') void loadPhone()
@@ -86,7 +136,18 @@ onMounted(() => {
     <v-container class="portal-hero py-12 py-md-16" max-width="1200">
       <div class="hero-copy">
         <p class="eyebrow">Collar Scholars · Member Portal</p>
-        <h1>Welcome{{ authProfile?.display_name ? `, ${authProfile.display_name}` : '' }}</h1>
+        <div class="welcome-heading">
+          <h1>Welcome{{ authProfile?.display_name ? `, ${authProfile.display_name}` : '' }}</h1>
+          <v-btn
+            icon="mdi-pencil"
+            variant="tonal"
+            size="small"
+            class="edit-name-button"
+            aria-label="Edit your displayed name"
+            title="Edit your displayed name"
+            @click="openDisplayNameDialog"
+          />
+        </div>
         <p>Your home for club resources, Canine Companions guidance, and member tools.</p>
         <div class="hero-actions">
           <v-btn
@@ -113,6 +174,45 @@ onMounted(() => {
         <span>{{ roleLabel }} access</span>
       </div> 
     </v-container>
+
+    <v-dialog v-model="nameDialogOpen" max-width="460">
+      <v-card rounded="xl">
+        <form @submit.prevent="saveDisplayName">
+          <v-card-title class="pt-6 px-6">Edit your displayed name</v-card-title>
+          <v-card-text class="px-6">
+            <p class="name-dialog-copy">
+              This name appears in the member portal and sitter information.
+            </p>
+            <v-text-field
+              v-model="firstNameDraft"
+              label="First name"
+              variant="outlined"
+              maxlength="80"
+              counter="80"
+              autofocus
+              required
+              :error-messages="displayNameError"
+              @update:model-value="displayNameError = ''"
+            />
+            <v-text-field
+              v-model="lastNameDraft"
+              label="Last name (optional)"
+              variant="outlined"
+              maxlength="80"
+              counter="80"
+              @update:model-value="displayNameError = ''"
+            />
+          </v-card-text>
+          <v-card-actions class="px-6 pb-5">
+            <v-spacer />
+            <v-btn variant="text" :disabled="savingDisplayName" @click="nameDialogOpen = false">
+              Cancel
+            </v-btn>
+            <v-btn type="submit" color="primary" :loading="savingDisplayName">Save name</v-btn>
+          </v-card-actions>
+        </form>
+      </v-card>
+    </v-dialog>
 
     <v-container v-if="authRole === 'master'" class="master-tools-container pb-8" max-width="1200">
       <div class="master-tools-heading">
@@ -296,6 +396,27 @@ h1 {
   font-weight: 800;
   letter-spacing: -0.055em;
   line-height: 1.05;
+}
+
+.welcome-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.welcome-heading h1 {
+  min-width: 0;
+}
+
+.edit-name-button {
+  flex: 0 0 auto;
+  color: var(--color-accent);
+}
+
+.name-dialog-copy {
+  margin-bottom: 18px;
+  color: var(--color-muted);
+  line-height: 1.5;
 }
 
 .contact-card {

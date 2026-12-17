@@ -99,6 +99,14 @@ Migration [`supabase/migrations/20261217110000_grant_member_archive_column_acces
 
 Migration [`supabase/migrations/20261217120000_track_member_portal_activity.sql`](./supabase/migrations/20261217120000_track_member_portal_activity.sql) adds the throttled activity-recording function. Apply it if migration 17100000 was already run before portal activity tracking was added.
 
+Migration [`supabase/migrations/20261217130000_auto_provision_member_profiles.sql`](./supabase/migrations/20261217130000_auto_provision_member_profiles.sql) reasserts automatic profile creation for new Auth users and backfills existing users who are missing a profile. New profiles use the default General Member role.
+
+Migration [`supabase/migrations/20261217140000_allow_members_to_update_display_name.sql`](./supabase/migrations/20261217140000_allow_members_to_update_display_name.sql) adds a self-only RPC for members to update their portal display name without changing their Google profile or role.
+
+Migration [`supabase/migrations/20261217150000_split_member_name_inputs.sql`](./supabase/migrations/20261217150000_split_member_name_inputs.sql) changes the name editor to require a first name with an optional last name, storing the trimmed parts together as the app display name.
+
+Migration [`supabase/migrations/20261217160000_master_manage_member_names.sql`](./supabase/migrations/20261217160000_master_manage_member_names.sql) adds a Master-only RPC so officers can update a member’s app display name from **Account access**.
+
 The portal is available at `/portal` to all signed-in roles. Sitter/raiser resources are limited to Masters, Raisers, and Sitters; raiser operations resources are limited to Masters and Raisers. Masters can manage portal text, links, visibility, and ordering from **Member Portal → Manage Portal Content**, and public page content from **Member Portal → Manage Public Pages**. Public-page fields include section text, buttons and links, the Google Calendar embed URL, Support-page flyer uploads, and the landing page’s hero and About Us content.
 
 After the fourth migration, use **Member Portal → Manage dogs & Raisers** as a Master to create each dog and assign one or more accounts with the Raiser role. Existing dogs are seeded from current raiser cards and availability; review their assignments, since the migration can only infer assignments from linked Raiser accounts and availability creators.
