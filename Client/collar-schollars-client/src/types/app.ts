@@ -123,7 +123,7 @@ export interface ManagedDog extends Dog {
 
 export interface SitterFeedback {
   id: string;
-  request_id: string;
+  request_id: string | null;
   dog_id: string;
   dog_name: string;
   sitter_user_id: string;
@@ -141,7 +141,21 @@ export interface SitterFeedback {
   biggest_issue: string;
   overall_behavior: string;
   additional_comments: string;
-  submitted_at: string;
+  submitted_at: string | null;
+  feedback_status: "draft" | "submitted" | "approved";
+  actual_start_at: string;
+  actual_end_at: string;
+  submitted_start_at: string | null;
+  submitted_end_at: string | null;
+  raiser_adjustment_reason: string | null;
+  raiser_adjusted_at: string | null;
+  raiser_adjusted_by_name: string | null;
+  approved_at: string | null;
+  approved_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+  sitter_email: string | null;
+  sitter_phone: string | null;
 }
 
 export interface OpenInterval {

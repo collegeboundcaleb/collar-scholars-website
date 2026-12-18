@@ -73,7 +73,7 @@ Run [`supabase/migrations/20261214060000_doorway_feedback_answers.sql`](./supaba
 
 Run [`supabase/migrations/20261214070000_sitter_feedback_admin_adjustments.sql`](./supabase/migrations/20261214070000_sitter_feedback_admin_adjustments.sql) after migration 600. It raises the sitting-hours limit to 504, derives submitted hours and start date from the requested Sitter Sheet time, makes those values read-only to Sitters, and lets Masters correct them from the dog feedback page.
 
-Run [`supabase/migrations/20261214080000_sitter_feedback_end_time_and_raiser_edits.sql`](./supabase/migrations/20261214080000_sitter_feedback_end_time_and_raiser_edits.sql) after migration 700. It hides and blocks feedback submission until the accepted sitting's actual end time (or scheduled end time if actual times are not recorded), and lets assigned Raisers edit the sitting date and service hours for their dogs.
+Run [`supabase/migrations/20261214080000_sitter_feedback_end_time_and_raiser_edits.sql`](./supabase/migrations/20261214080000_sitter_feedback_end_time_and_raiser_edits.sql) after migration 700. This was the previous feedback workflow; the newer draft-and-approval migration below supersedes its submission and editing rules.
 
 Run [`supabase/migrations/20261214090000_public_page_content.sql`](./supabase/migrations/20261214090000_public_page_content.sql) after migration 800. It creates editable content for the Get Involved, Events, Raisers, and Support pages, plus a public media bucket for Master-uploaded JPG, PNG, WebP, and PDF flyers (8 MB maximum). Anyone can read published content and media; only Masters can edit pages or upload media.
 
@@ -107,11 +107,13 @@ Migration [`supabase/migrations/20261217150000_split_member_name_inputs.sql`](./
 
 Migration [`supabase/migrations/20261217160000_master_manage_member_names.sql`](./supabase/migrations/20261217160000_master_manage_member_names.sql) adds a Master-only RPC so officers can update a member’s app display name from **Account access**.
 
+Migration [`supabase/migrations/20261217170000_sitter_feedback_drafts_and_approval.sql`](./supabase/migrations/20261217170000_sitter_feedback_drafts_and_approval.sql) replaces the old feedback lifecycle with saved drafts, sitter submission, Raiser/Master approval, actual start/end-derived service hours, Raiser time-adjustment history, and Master-only time edits after approval. It also exposes accepted sitter contact details to Masters for follow-up. Apply it after the earlier migrations before deploying the updated client.
+
 The portal is available at `/portal` to all signed-in roles. Sitter/raiser resources are limited to Masters, Raisers, and Sitters; raiser operations resources are limited to Masters and Raisers. Masters can manage portal text, links, visibility, and ordering from **Member Portal → Manage Portal Content**, and public page content from **Member Portal → Manage Public Pages**. Public-page fields include section text, buttons and links, the Google Calendar embed URL, Support-page flyer uploads, and the landing page’s hero and About Us content.
 
 After the fourth migration, use **Member Portal → Manage dogs & Raisers** as a Master to create each dog and assign one or more accounts with the Raiser role. Existing dogs are seeded from current raiser cards and availability; review their assignments, since the migration can only infer assignments from linked Raiser accounts and availability creators.
 
-Masters and assigned Raisers can use **Member Portal → Dogs & sitter feedback** to review each dog’s submitted forms and update its public card and sitting details. Assigned Raisers can also edit their dog's Alumni card after graduation, including replacing its photo. Masters can create a missing card and manage its photo. Sitters can submit feedback after the accepted sitting ends; Masters and assigned Raisers can correct the recorded sitting date and service hours.
+Masters and assigned Raisers can use **Member Portal → Dogs & sitter feedback** to review and approve submitted forms. Sitters can save drafts from the start of an accepted sitting, submit after the actual end time, or log an unscheduled sitting from History. Raisers can adjust only actual times when approving and must provide a reason; the sitter sees the before/after times and reason in History. Masters can edit actual times after approval.
 
 Raiser-card creation requires selecting an account with the Raiser role and a dog already listed under **Dogs & Raisers**. Bio text is limited to 1,000 characters. Sort order controls the card’s position within its section: lower numbers appear first; increments of 10 leave room to insert cards between them.
 

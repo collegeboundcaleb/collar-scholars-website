@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import QuarterHourDateTimeField from '@/components/common/QuarterHourDateTimeField.vue'
+import {
+  fromLocalDateTime,
+  hasQuarterHourPrecision,
+  toLocalDateTime,
+} from '@/lib/centralTime'
 import { authRole, authUser } from '@/lib/auth'
 import {
   listDogsForFeedback,
@@ -9,7 +15,11 @@ import {
   saveManagedDog,
   type RaiserProfileOption,
 } from '@/services/dogs'
-import { listSitterFeedback, updateSitterFeedbackSittingDetails } from '@/services/sitterFeedback'
+import {
+  approveSitterFeedback,
+  listSitterFeedback,
+  updateSitterFeedbackTimeMaster,
+} from '@/services/sitterFeedback'
 import {
   deleteRaiserPhoto,
   listAllRaiserCards,
@@ -32,11 +42,20 @@ const saving = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
 const editDialog = ref(false)
-const feedbackDetailsDialog = ref(false)
+const feedbackReviewDialog = ref(false)
 const editingFeedback = ref<SitterFeedback | null>(null)
+const feedbackReviewAction = ref<'approve' | 'master-edit'>('approve')
 const photoFile = ref<File | null>(null)
 const cardRaiserUserIds = ref<string[]>([])
-const feedbackDetailsForm = reactive({ sittingDate: '', volunteerHours: 0 })
+const feedbackReviewForm = reactive({ startsAt: '', endsAt: '', adjustmentReason: '' })
+const feedbackReviewTimesChanged = computed(() => {
+  const entry = editingFeedback.value
+  if (!entry) return false
+  return (
+    feedbackReviewForm.startsAt !== toLocalDateTime(entry.actual_start_at) ||
+    feedbackReviewForm.endsAt !== toLocalDateTime(entry.actual_end_at)
+  )
+})
 
 function emptyCard(): RaiserCardInput {
   return {
@@ -85,15 +104,18 @@ const dogDirectorySections = computed(() =>
       ]
     : [{ title: '', dogs: dogs.value }],
 )
-const canEditSittingDetails = computed(
-  () => isMaster.value || (authRole.value === 'raiser' && Boolean(currentDog.value)),
-)
 const canEditCard = computed(() => isMaster.value || Boolean(currentCard.value))
 const roleDescription = computed(() =>
   isMaster.value
-    ? 'Master access: view every dog’s sitting feedback, update sitting details, and manage its public card.'
-    : 'View feedback for your assigned dogs, adjust sitting details, and update public card details.',
+    ? 'Master access: view sitter feedback, approve forms, edit approved sitting times, and manage public cards.'
+    : 'View feedback for your assigned dogs, approve submitted forms, and update public card details.',
 )
+
+function feedbackStatusLabel(entry: SitterFeedback) {
+  if (entry.feedback_status === 'draft') return 'Draft'
+  if (entry.feedback_status === 'submitted') return 'Awaiting approval'
+  return 'Approved'
+}
 
 function dogListLabel(dog: Dog) {
   if (isMaster.value) return dog.active ? 'Current dog' : 'Alumni'
@@ -305,14 +327,15 @@ async function saveCard() {
   }
 }
 
-function formatDate(value: string) {
+function formatSittingDateTime(value: string) {
   return new Intl.DateTimeFormat('en-US', {
-    weekday: 'long',
     month: 'long',
     day: 'numeric',
     year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
     timeZone: 'America/Chicago',
-  }).format(new Date(`${value}T12:00:00`))
+  }).format(new Date(value))
 }
 
 function formatDoorwayBehavior(answers: string[]) {
@@ -326,52 +349,84 @@ function formatDoorwayBehavior(answers: string[]) {
   return answers.join(', ')
 }
 
-function openFeedbackDetailsEditor(entry: SitterFeedback) {
-  if (!canEditSittingDetails.value) return
+function openFeedbackReview(entry: SitterFeedback) {
+  if (entry.feedback_status !== 'submitted') return
   editingFeedback.value = entry
-  feedbackDetailsForm.sittingDate = entry.sitting_date
-  feedbackDetailsForm.volunteerHours = entry.volunteer_hours
+  feedbackReviewAction.value = 'approve'
+  feedbackReviewForm.startsAt = toLocalDateTime(entry.actual_start_at)
+  feedbackReviewForm.endsAt = toLocalDateTime(entry.actual_end_at)
+  feedbackReviewForm.adjustmentReason = ''
   errorMessage.value = ''
   successMessage.value = ''
-  feedbackDetailsDialog.value = true
+  feedbackReviewDialog.value = true
 }
 
-async function saveFeedbackDetails() {
-  if (!canEditSittingDetails.value || !editingFeedback.value) return
+function openMasterTimeEditor(entry: SitterFeedback) {
+  if (!isMaster.value || entry.feedback_status !== 'approved') return
+  editingFeedback.value = entry
+  feedbackReviewAction.value = 'master-edit'
+  feedbackReviewForm.startsAt = toLocalDateTime(entry.actual_start_at)
+  feedbackReviewForm.endsAt = toLocalDateTime(entry.actual_end_at)
+  feedbackReviewForm.adjustmentReason = ''
   errorMessage.value = ''
   successMessage.value = ''
-  if (!feedbackDetailsForm.sittingDate) {
-    errorMessage.value = 'Choose the sitting start date.'
-    return
-  }
-  if (
-    !Number.isFinite(feedbackDetailsForm.volunteerHours) ||
-    feedbackDetailsForm.volunteerHours <= 0 ||
-    feedbackDetailsForm.volunteerHours > 504
-  ) {
-    errorMessage.value = 'Enter sitting hours greater than 0 and no more than 504.'
-    return
-  }
+  feedbackReviewDialog.value = true
+}
 
+async function saveFeedbackReview() {
+  const entry = editingFeedback.value
+  if (!entry) return
+  errorMessage.value = ''
+  successMessage.value = ''
   saving.value = true
   try {
-    await updateSitterFeedbackSittingDetails({
-      feedbackId: editingFeedback.value.id,
-      sittingDate: feedbackDetailsForm.sittingDate,
-      volunteerHours: feedbackDetailsForm.volunteerHours,
-    })
-    editingFeedback.value.sitting_date = feedbackDetailsForm.sittingDate
-    editingFeedback.value.volunteer_hours = feedbackDetailsForm.volunteerHours
-    feedback.value.sort(
-      (a, b) =>
-        b.sitting_date.localeCompare(a.sitting_date) ||
-        b.submitted_at.localeCompare(a.submitted_at),
-    )
-    feedbackDetailsDialog.value = false
-    successMessage.value = 'Sitting date and hours updated.'
+    const actualStartAt =
+      feedbackReviewForm.startsAt === toLocalDateTime(entry.actual_start_at)
+        ? entry.actual_start_at
+        : fromLocalDateTime(feedbackReviewForm.startsAt)
+    const actualEndAt =
+      feedbackReviewForm.endsAt === toLocalDateTime(entry.actual_end_at)
+        ? entry.actual_end_at
+        : fromLocalDateTime(feedbackReviewForm.endsAt)
+    const actualStart = new Date(actualStartAt).getTime()
+    const actualEnd = new Date(actualEndAt).getTime()
+    if (
+      actualStart >= actualEnd ||
+      actualStart > Date.now() ||
+      actualEnd > Date.now() ||
+      !hasQuarterHourPrecision(feedbackReviewForm.startsAt) ||
+      !hasQuarterHourPrecision(feedbackReviewForm.endsAt)
+    ) {
+      throw new Error('Choose ended sitting times in 15-minute increments.')
+    }
+
+    if (feedbackReviewAction.value === 'approve') {
+      const changed =
+        new Date(actualStartAt).getTime() !== new Date(entry.actual_start_at).getTime() ||
+        new Date(actualEndAt).getTime() !== new Date(entry.actual_end_at).getTime()
+      if (authRole.value === 'raiser' && changed && !feedbackReviewForm.adjustmentReason.trim()) {
+        throw new Error('Explain the time adjustment before approving.')
+      }
+      await approveSitterFeedback({
+        feedbackId: entry.id,
+        actualStartAt,
+        actualEndAt,
+        adjustmentReason: feedbackReviewForm.adjustmentReason,
+      })
+      successMessage.value = 'Feedback approved and sitting time recorded.'
+    } else {
+      await updateSitterFeedbackTimeMaster({
+        feedbackId: entry.id,
+        actualStartAt,
+        actualEndAt,
+      })
+      successMessage.value = 'Approved sitting date and time updated.'
+    }
+    feedbackReviewDialog.value = false
+    await loadData()
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : 'Could not update sitting details.'
+      error instanceof Error ? error.message : 'Could not save the feedback review.'
   } finally {
     saving.value = false
   }
@@ -504,30 +559,76 @@ watch(
             </div>
           </div>
           <div v-if="!dogFeedback.length" class="empty-state">
-            No sitter feedback has been submitted for {{ currentDog.name }} yet.
+            No sitter feedback forms are available for {{ currentDog.name }} yet.
           </div>
           <v-expansion-panels v-else variant="accordion">
             <v-expansion-panel v-for="entry in dogFeedback" :key="entry.id">
               <v-expansion-panel-title>
                 <div class="feedback-heading">
                   <strong>{{ entry.sitter_name }}</strong>
-                  <span
-                    >{{ formatDate(entry.sitting_date) }} · {{ entry.volunteer_hours }} volunteer
-                    hours</span
-                  >
+                  <span>
+                    {{ formatSittingDateTime(entry.actual_start_at) }} –
+                    {{ formatSittingDateTime(entry.actual_end_at) }} ·
+                    {{ entry.volunteer_hours }} volunteer
+                    hours · {{ feedbackStatusLabel(entry) }}
+                  </span>
                 </div>
               </v-expansion-panel-title>
               <v-expansion-panel-text>
-                <div v-if="canEditSittingDetails" class="feedback-admin-actions">
+                <div
+                  v-if="entry.feedback_status === 'submitted' && (isMaster || authRole === 'raiser')"
+                  class="feedback-admin-actions"
+                >
+                  <v-btn
+                    color="primary"
+                    variant="tonal"
+                    prepend-icon="mdi-check"
+                    @click="openFeedbackReview(entry)"
+                  >
+                    Review and approve
+                  </v-btn>
+                </div>
+                <div
+                  v-if="isMaster && entry.feedback_status === 'approved'"
+                  class="feedback-admin-actions"
+                >
                   <v-btn
                     variant="tonal"
                     prepend-icon="mdi-pencil"
-                    @click="openFeedbackDetailsEditor(entry)"
+                    @click="openMasterTimeEditor(entry)"
                   >
-                    Edit sitting date and hours
+                    Edit approved date and time
                   </v-btn>
                 </div>
-                <dl class="answer-list">
+                <p v-if="entry.feedback_status === 'draft'" class="muted-copy">
+                  The sitter is still working on this draft. It is not available for Raiser review.
+                </p>
+                <p v-if="entry.feedback_status === 'approved'" class="muted-copy">
+                  Approved by {{ entry.approved_by_name || 'a Raiser or Master' }}.
+                </p>
+                <v-alert
+                  v-if="entry.raiser_adjustment_reason"
+                  type="info"
+                  variant="tonal"
+                  class="mb-4"
+                >
+                  Time adjusted by {{ entry.raiser_adjusted_by_name || 'a Raiser' }} from
+                  {{
+                    formatSittingDateTime(
+                      entry.submitted_start_at ?? entry.actual_start_at,
+                    )
+                  }}
+                  –
+                  {{
+                    formatSittingDateTime(
+                      entry.submitted_end_at ?? entry.actual_end_at,
+                    )
+                  }}
+                  to {{ formatSittingDateTime(entry.actual_start_at) }} –
+                  {{ formatSittingDateTime(entry.actual_end_at) }}. Reason:
+                  {{ entry.raiser_adjustment_reason }}
+                </v-alert>
+                <dl v-if="entry.feedback_status !== 'draft'" class="answer-list">
                   <div>
                     <dt>Adjustment in the first few hours and over time</dt>
                     <dd>{{ entry.adjustment_notes }}</dd>
@@ -677,33 +778,53 @@ watch(
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="feedbackDetailsDialog" max-width="480">
+    <v-dialog v-model="feedbackReviewDialog" max-width="560">
       <v-card class="edit-card">
-        <v-card-title>Edit sitting details</v-card-title>
+        <v-card-title>
+          {{
+            feedbackReviewAction === 'approve'
+              ? 'Review sitter feedback'
+              : 'Edit approved sitting time'
+          }}
+        </v-card-title>
         <v-card-text>
-          <v-text-field
-            v-model="feedbackDetailsForm.sittingDate"
-            label="Sitting start date"
-            type="date"
+          <p class="dialog-description">
+            Sitter responses are locked. You may adjust only the actual start and end times.
+            Volunteer hours are recalculated automatically.
+          </p>
+          <div class="time-fields">
+            <QuarterHourDateTimeField
+              v-model="feedbackReviewForm.startsAt"
+              label="Actual start"
+            />
+            <QuarterHourDateTimeField
+              v-model="feedbackReviewForm.endsAt"
+              label="Actual end"
+            />
+          </div>
+          <v-textarea
+            v-if="
+              feedbackReviewAction === 'approve' &&
+              authRole === 'raiser' &&
+              feedbackReviewTimesChanged
+            "
+            v-model="feedbackReviewForm.adjustmentReason"
+            label="Why are you adjusting the sitting time?"
+            maxlength="1000"
             required
+            rows="3"
             variant="outlined"
           />
-          <v-text-field
-            v-model.number="feedbackDetailsForm.volunteerHours"
-            label="Volunteer hours"
-            type="number"
-            min="0.25"
-            max="504"
-            step="0.25"
-            required
-            variant="outlined"
-          />
+          <p v-if="feedbackReviewAction === 'approve' && authRole === 'raiser'">
+            If you change either time, explain why before approving. The sitter will see the
+            original time, approved time, and reason in their History.
+          </p>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="feedbackDetailsDialog = false">Cancel</v-btn>
-          <v-btn color="primary" rounded="pill" :loading="saving" @click="saveFeedbackDetails">
-            Save details
+          <v-btn variant="text" @click="feedbackReviewDialog = false">Cancel</v-btn>
+          <v-btn color="primary" rounded="pill" :loading="saving" @click="saveFeedbackReview">
+            {{ feedbackReviewAction === 'approve' ? 'Approve feedback' : 'Save date and time' }}
           </v-btn>
         </v-card-actions>
       </v-card>

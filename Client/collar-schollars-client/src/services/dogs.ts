@@ -19,7 +19,7 @@ export async function listRaiserProfiles(): Promise<RaiserProfileOption[]> {
 
 export async function listDogsForSitting(role: AppRole, userId: string): Promise<Dog[]> {
   const client = requireSupabase();
-  if (role === "master") {
+  if (role === "master" || role === "sitter") {
     const { data, error } = await client
       .from("dogs")
       .select("id,name,active")

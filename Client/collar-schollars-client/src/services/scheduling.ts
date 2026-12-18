@@ -126,19 +126,6 @@ export async function removeAcceptedSitting(requestId: string) {
   if (error) throw error;
 }
 
-export async function completeSittingRequest(
-  requestId: string,
-  actualStartAt: string,
-  actualEndAt: string,
-) {
-  const { error } = await requireSupabase().rpc("complete_sitting_request", {
-    p_request_id: requestId,
-    p_actual_start_at: actualStartAt,
-    p_actual_end_at: actualEndAt,
-  });
-  if (error) throw error;
-}
-
 export function getOpenIntervals(
   blocks: AvailabilityBlock[],
   reservations: ReservedInterval[],

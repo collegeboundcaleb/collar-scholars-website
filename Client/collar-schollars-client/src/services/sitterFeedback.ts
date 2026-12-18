@@ -1,10 +1,13 @@
 import { requireSupabase } from "@/lib/supabase";
 import type { SitterFeedback } from "@/types/app";
 
-export interface SitterFeedbackInput {
-  requestId: string;
+export interface SitterFeedbackDraftInput {
+  feedbackId: string | null;
+  requestId: string | null;
+  dogId: string;
   sitterName: string;
-  volunteerHours: number;
+  actualStartAt: string;
+  actualEndAt: string;
   adjustmentNotes: string;
   childrenPetsNotes: string;
   groomingNotes: string;
@@ -18,10 +21,11 @@ export interface SitterFeedbackInput {
   additionalComments: string;
 }
 
-export interface SitterFeedbackSittingDetails {
+export interface SitterFeedbackApprovalInput {
   feedbackId: string;
-  sittingDate: string;
-  volunteerHours: number;
+  actualStartAt: string;
+  actualEndAt: string;
+  adjustmentReason?: string;
 }
 
 export async function listSitterFeedback(dogId?: string): Promise<SitterFeedback[]> {
@@ -32,31 +36,16 @@ export async function listSitterFeedback(dogId?: string): Promise<SitterFeedback
   return data as SitterFeedback[];
 }
 
-export async function updateSitterFeedbackSittingDetails(
-  input: SitterFeedbackSittingDetails,
-) {
-  const { error } = await requireSupabase().rpc("update_sitter_feedback_sitting_details", {
+export async function saveSitterFeedbackDraft(
+  input: SitterFeedbackDraftInput,
+): Promise<string> {
+  const { data, error } = await requireSupabase().rpc("save_sitter_feedback_draft", {
     p_feedback_id: input.feedbackId,
-    p_sitting_date: input.sittingDate,
-    p_volunteer_hours: input.volunteerHours,
-  });
-  if (error) throw error;
-}
-
-export async function listMyFeedbackRequestIds(userId: string): Promise<Set<string>> {
-  const { data, error } = await requireSupabase()
-    .from("sitter_feedback")
-    .select("request_id")
-    .eq("sitter_user_id", userId);
-  if (error) throw error;
-  return new Set(data.map((row) => row.request_id));
-}
-
-export async function submitSitterFeedback(input: SitterFeedbackInput) {
-  const { data, error } = await requireSupabase().rpc("submit_sitter_feedback", {
     p_request_id: input.requestId,
+    p_dog_id: input.dogId,
     p_sitter_name: input.sitterName.trim(),
-    p_volunteer_hours: input.volunteerHours,
+    p_actual_start_at: input.actualStartAt,
+    p_actual_end_at: input.actualEndAt,
     p_adjustment_notes: input.adjustmentNotes.trim(),
     p_children_pets_notes: input.childrenPetsNotes.trim(),
     p_grooming_notes: input.groomingNotes.trim(),
@@ -71,4 +60,32 @@ export async function submitSitterFeedback(input: SitterFeedbackInput) {
   });
   if (error) throw error;
   return data as string;
+}
+
+export async function submitSitterFeedbackDraft(feedbackId: string) {
+  const { error } = await requireSupabase().rpc("submit_sitter_feedback_draft", {
+    p_feedback_id: feedbackId,
+  });
+  if (error) throw error;
+}
+
+export async function approveSitterFeedback(input: SitterFeedbackApprovalInput) {
+  const { error } = await requireSupabase().rpc("approve_sitter_feedback", {
+    p_feedback_id: input.feedbackId,
+    p_actual_start_at: input.actualStartAt,
+    p_actual_end_at: input.actualEndAt,
+    p_adjustment_reason: input.adjustmentReason?.trim() || null,
+  });
+  if (error) throw error;
+}
+
+export async function updateSitterFeedbackTimeMaster(
+  input: Pick<SitterFeedbackApprovalInput, "feedbackId" | "actualStartAt" | "actualEndAt">,
+) {
+  const { error } = await requireSupabase().rpc("update_sitter_feedback_time_master", {
+    p_feedback_id: input.feedbackId,
+    p_actual_start_at: input.actualStartAt,
+    p_actual_end_at: input.actualEndAt,
+  });
+  if (error) throw error;
 }

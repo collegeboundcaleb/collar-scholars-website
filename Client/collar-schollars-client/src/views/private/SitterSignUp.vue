@@ -1,8 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { authProfile, authUser } from '@/lib/auth'
+import {
+  fromLocalDateTime,
+  getCentralDateKey,
+  hasQuarterHourPrecision,
+  toLocalDateTime,
+} from '@/lib/centralTime'
 import QuarterHourDateTimeField from '@/components/common/QuarterHourDateTimeField.vue'
-import type { AvailabilityBlock, Dog, OpenInterval, RequestWithDetails } from '@/types/app'
+import type {
+  AvailabilityBlock,
+  Dog,
+  OpenInterval,
+  RequestWithDetails,
+  SitterFeedback,
+} from '@/types/app'
 import type { ReservedInterval } from '@/types/app'
 import { listDogsForSitting } from '@/services/dogs'
 import {
@@ -12,7 +25,6 @@ import {
 } from '@/services/sitterSheets'
 import {
   cancelSittingRequest,
-  completeSittingRequest,
   createAvailabilityBlock,
   createRecurringAvailabilityBlocks,
   createSittingRequest,
@@ -25,15 +37,21 @@ import {
   removeAcceptedSitting,
   updateAvailabilityBlock,
 } from '@/services/scheduling'
-import { listMyFeedbackRequestIds, submitSitterFeedback } from '@/services/sitterFeedback'
+import {
+  listSitterFeedback,
+  saveSitterFeedbackDraft,
+  submitSitterFeedbackDraft,
+} from '@/services/sitterFeedback'
 
-type SheetTab = 'available' | 'my-requests' | 'received'
+type SheetTab = 'available' | 'my-requests' | 'history' | 'received'
 type RaiserAvailabilityView = 'finder' | 'manage'
 
+const router = useRouter()
 const blocks = ref<AvailabilityBlock[]>([])
 const requests = ref<RequestWithDetails[]>([])
 const reservations = ref<ReservedInterval[]>([])
 const dogs = ref<Dog[]>([])
+const feedbackRecords = ref<SitterFeedback[]>([])
 const tab = ref<SheetTab>('available')
 const raiserAvailabilityView = ref<RaiserAvailabilityView>('finder')
 const availabilityDogFilter = ref('all')
@@ -44,13 +62,13 @@ const errorMessage = ref('')
 const noticeMessage = ref('')
 const availabilityDialog = ref(false)
 const requestDialog = ref(false)
-const completionDialog = ref(false)
 const feedbackDialog = ref(false)
 const editingBlockId = ref<string | null>(null)
 const selectedInterval = ref<OpenInterval | null>(null)
-const selectedCompletionRequest = ref<RequestWithDetails | null>(null)
 const selectedFeedbackRequest = ref<RequestWithDetails | null>(null)
-const feedbackRequestIds = ref(new Set<string>())
+const selectedHistoryFeedback = ref<SitterFeedback | null>(null)
+const historyAdjustmentDialog = ref(false)
+const autoOpenedFeedbackRequestIds = new Set<string>()
 const currentTime = ref(Date.now())
 let clockInterval: ReturnType<typeof setInterval> | undefined
 const sitterSheetDogIds = ref(new Set<string>())
@@ -73,10 +91,14 @@ const availabilityForm = reactive({
   repeatUntil: '',
 })
 const requestForm = reactive({ startsAt: '', endsAt: '' })
-const completionForm = reactive({ startsAt: '', endsAt: '' })
 const feedbackForm = reactive({
+  feedbackId: null as string | null,
+  dogId: '',
   sitterName: authProfile.value?.display_name || '',
-  volunteerHours: 0,
+  actualStartsAt: '',
+  actualEndsAt: '',
+  originalActualStartAt: null as string | null,
+  originalActualEndAt: null as string | null,
   adjustmentNotes: '',
   childrenPetsNotes: '',
   groomingNotes: '',
@@ -91,35 +113,34 @@ const feedbackForm = reactive({
   additionalComments: '',
 })
 
-function getCentralParts(date: Date) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Chicago',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date)
-  const get = (type: string) => {
-    const value = parts.find((part) => part.type === type)?.value
-    if (!value) throw new Error('Could not format the Central Time value.')
-    return Number(value)
+const feedbackHours = computed<number | null>(() => {
+  if (!feedbackForm.actualStartsAt || !feedbackForm.actualEndsAt) return null
+  try {
+    const { actualStartAt, actualEndAt } = getFeedbackTimeInput(false)
+    const start = new Date(actualStartAt).getTime()
+    const end = new Date(actualEndAt).getTime()
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
+    return Number(((end - start) / 3_600_000).toFixed(2))
+  } catch (error) {
+    if (error instanceof Error) return null
+    throw error
   }
-  return {
-    year: get('year'),
-    month: get('month'),
-    day: get('day'),
-    hour: get('hour'),
-    minute: get('minute'),
+})
+const feedbackEndTime = computed<number | null>(() => {
+  if (!feedbackForm.actualEndsAt) return null
+  try {
+    return new Date(getFeedbackTimeInput(false).actualEndAt).getTime()
+  } catch (error) {
+    if (error instanceof Error) return null
+    throw error
   }
-}
-
-function getCentralDateKey(dateTime: string) {
-  const { year, month, day } = getCentralParts(new Date(dateTime))
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${year}-${pad(month)}-${pad(day)}`
-}
+})
+const feedbackCanSubmit = computed(
+  () =>
+    feedbackHours.value !== null &&
+    feedbackEndTime.value !== null &&
+    feedbackEndTime.value <= currentTime.value,
+)
 
 const role = computed(() => authProfile.value?.role ?? null)
 const isRaiser = computed(() => role.value === 'raiser')
@@ -204,9 +225,23 @@ const groupedSitterSlots = computed(() => {
 const myRequests = computed(() =>
   requests.value.filter((request) => request.sitter_user_id === authUser.value?.id),
 )
+const myFeedbackHistory = computed(() =>
+  feedbackRecords.value
+    .filter((entry) => entry.sitter_user_id === authUser.value?.id)
+    .sort(
+      (a, b) =>
+        b.actual_start_at.localeCompare(a.actual_start_at) ||
+        b.created_at.localeCompare(a.created_at),
+    ),
+)
 const receivedRequests = computed(() =>
   requests.value.filter(
     (request) => isMaster.value || request.raiser_user_ids.includes(authUser.value?.id ?? ''),
+  ),
+)
+const unplannedFeedbackFollowups = computed(() =>
+  feedbackRecords.value.filter(
+    (entry) => !entry.request_id && entry.feedback_status !== 'approved',
   ),
 )
 const pendingReceivedCount = computed(
@@ -251,6 +286,23 @@ function formatDateTime(dateTime: string) {
   return `${formatDate(dateTime)} · ${formatTime(dateTime)}`
 }
 
+function feedbackForRequest(requestId: string) {
+  return feedbackRecords.value.find((entry) => entry.request_id === requestId) ?? null
+}
+
+function feedbackStatusLabel(entry: SitterFeedback | null) {
+  if (!entry) return 'Awaiting sitter form'
+  if (entry.feedback_status === 'draft') return 'Draft in progress'
+  if (entry.feedback_status === 'submitted') return 'Awaiting approval'
+  return 'Approved'
+}
+
+function canContinueFeedback(entry: SitterFeedback) {
+  if (!entry.request_id) return dogs.value.some((dog) => dog.id === entry.dog_id)
+  const request = myRequests.value.find((candidate) => candidate.id === entry.request_id)
+  return request?.status === 'accepted' && !request.completed_at
+}
+
 function formatRequestRange(startAt: string, endAt: string) {
   const end = formatDate(startAt) === formatDate(endAt) ? formatTime(endAt) : formatDateTime(endAt)
   return `${formatDateTime(startAt)}–${end}`
@@ -258,52 +310,6 @@ function formatRequestRange(startAt: string, endAt: string) {
 
 function phoneHref(phone: string) {
   return `tel:${phone.replace(/[^\d+]/g, '')}`
-}
-
-function toLocalDateTime(dateTime: string) {
-  const values = getCentralParts(new Date(dateTime))
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${values.year}-${pad(values.month)}-${pad(values.day)}T${pad(values.hour)}:${pad(values.minute)}`
-}
-
-function fromLocalDateTime(dateTime: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(dateTime)
-  if (!match) throw new Error('Enter a valid Central Time start and end.')
-  const [, yearText, monthText, dayText, hourText, minuteText] = match
-  const wanted = {
-    year: Number(yearText),
-    month: Number(monthText),
-    day: Number(dayText),
-    hour: Number(hourText),
-    minute: Number(minuteText),
-  }
-  const wallClockAsUtc = Date.UTC(
-    wanted.year,
-    wanted.month - 1,
-    wanted.day,
-    wanted.hour,
-    wanted.minute,
-  )
-  const values = getCentralParts(new Date(wallClockAsUtc))
-  const offset =
-    Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute) - wallClockAsUtc
-  const instant = new Date(wallClockAsUtc - offset)
-  const actual = getCentralParts(instant)
-  if (
-    actual.year !== wanted.year ||
-    actual.month !== wanted.month ||
-    actual.day !== wanted.day ||
-    actual.hour !== wanted.hour ||
-    actual.minute !== wanted.minute
-  ) {
-    throw new Error('That Central Time does not exist because of the daylight-saving clock change.')
-  }
-  return instant.toISOString()
-}
-
-function hasQuarterHourPrecision(value: string) {
-  const minute = Number(value.slice(-2))
-  return Number.isInteger(minute) && minute % 15 === 0
 }
 
 function validateTimeRange(startsAt: string, endsAt: string) {
@@ -325,7 +331,7 @@ async function refreshData() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [nextBlocks, nextRequests, nextReservations, nextDogs, submittedFeedbackIds] =
+    const [nextBlocks, nextRequests, nextReservations, nextDogs, nextFeedback] =
       await Promise.all([
         listAvailabilityBlocks(),
         listSittingRequests(),
@@ -333,15 +339,13 @@ async function refreshData() {
         role.value && authUser.value
           ? listDogsForSitting(role.value, authUser.value.id)
           : Promise.resolve([]),
-        authUser.value
-          ? listMyFeedbackRequestIds(authUser.value.id)
-          : Promise.resolve(new Set<string>()),
+        authUser.value ? listSitterFeedback() : Promise.resolve([]),
       ])
     blocks.value = nextBlocks
     requests.value = nextRequests
     reservations.value = nextReservations
     dogs.value = nextDogs
-    feedbackRequestIds.value = submittedFeedbackIds
+    feedbackRecords.value = nextFeedback
     sitterSheetError.value = ''
     sitterSheetDogIds.value = new Set()
     const sheetDogIds = new Set(nextDogs.map((dog) => dog.id))
@@ -681,99 +685,176 @@ async function cancelRequest(request: RequestWithDetails, asManager = false) {
   }
 }
 
-function openCompletionDialog(request: RequestWithDetails) {
-  selectedCompletionRequest.value = request
-  completionForm.startsAt = toLocalDateTime(request.request_start_at)
-  const completedThrough = Math.min(
-    new Date(request.request_end_at).getTime(),
-    Math.floor(currentTime.value / 900_000) * 900_000,
+function canOpenFeedback(request: RequestWithDetails) {
+  const feedback = feedbackForRequest(request.id)
+  return (
+    isSitter.value &&
+    request.sitter_user_id === authUser.value?.id &&
+    request.status === 'accepted' &&
+    !request.completed_at &&
+    new Date(request.request_start_at).getTime() <= currentTime.value &&
+    (!feedback || feedback.feedback_status === 'draft')
   )
-  completionForm.endsAt = toLocalDateTime(new Date(completedThrough).toISOString())
-  errorMessage.value = ''
-  completionDialog.value = true
 }
 
-async function completeRequest() {
-  if (!selectedCompletionRequest.value) return
+function openFeedbackDialog(request: RequestWithDetails) {
+  autoOpenedFeedbackRequestIds.add(request.id)
+  selectedFeedbackRequest.value = request
+  const existing = feedbackForRequest(request.id)
+  const startAt =
+    existing?.actual_start_at ?? request.actual_start_at ?? request.request_start_at
+  const endAt = existing?.actual_end_at ?? request.actual_end_at ?? request.request_end_at
+  Object.assign(feedbackForm, {
+    feedbackId: existing?.feedback_status === 'draft' ? existing.id : null,
+    dogId: request.dog_id,
+    sitterName:
+      existing?.sitter_name || authProfile.value?.display_name || authProfile.value?.email || '',
+    actualStartsAt: toLocalDateTime(startAt),
+    actualEndsAt: toLocalDateTime(endAt),
+    originalActualStartAt: startAt,
+    originalActualEndAt: endAt,
+    adjustmentNotes: existing?.adjustment_notes ?? '',
+    childrenPetsNotes: existing?.children_pets_notes ?? '',
+    groomingNotes: existing?.grooming_notes ?? '',
+    greetingNotes: existing?.greeting_notes ?? '',
+    publicConfidenceNotes: existing?.public_confidence_notes ?? '',
+    doorwayWaited:
+      existing?.doorway_behavior?.find((answer) => answer === 'Yes' || answer === 'No') ?? '',
+    doorwayBolted:
+      existing?.doorway_behavior?.find(
+        (answer) =>
+          answer === 'Yes, they bolted through' || answer === 'No, they did not bolt through',
+      ) ?? '',
+    furnitureNotes: existing?.furniture_notes ?? '',
+    bathroomNotes: existing?.bathroom_notes ?? '',
+    biggestIssue: existing?.biggest_issue ?? '',
+    overallBehavior: existing?.overall_behavior ?? '',
+    additionalComments: existing?.additional_comments ?? '',
+  })
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  feedbackDialog.value = true
+}
+
+function openUnscheduledFeedbackDialog(existing?: SitterFeedback) {
+  selectedFeedbackRequest.value = null
+  selectedHistoryFeedback.value = null
+  const roundedNow = Math.floor(currentTime.value / 900_000) * 900_000
+  Object.assign(feedbackForm, {
+    feedbackId: existing?.id ?? null,
+    dogId: existing?.dog_id ?? dogs.value[0]?.id ?? '',
+    sitterName:
+      existing?.sitter_name || authProfile.value?.display_name || authProfile.value?.email || '',
+    actualStartsAt: toLocalDateTime(
+      existing?.actual_start_at ?? new Date(roundedNow).toISOString(),
+    ),
+    actualEndsAt: toLocalDateTime(
+      existing?.actual_end_at ?? new Date(roundedNow + 3_600_000).toISOString(),
+    ),
+    originalActualStartAt: existing?.actual_start_at ?? new Date(roundedNow).toISOString(),
+    originalActualEndAt: existing?.actual_end_at ?? new Date(roundedNow + 3_600_000).toISOString(),
+    adjustmentNotes: existing?.adjustment_notes ?? '',
+    childrenPetsNotes: existing?.children_pets_notes ?? '',
+    groomingNotes: existing?.grooming_notes ?? '',
+    greetingNotes: existing?.greeting_notes ?? '',
+    publicConfidenceNotes: existing?.public_confidence_notes ?? '',
+    doorwayWaited:
+      existing?.doorway_behavior?.find((answer) => answer === 'Yes' || answer === 'No') ?? '',
+    doorwayBolted:
+      existing?.doorway_behavior?.find(
+        (answer) =>
+          answer === 'Yes, they bolted through' || answer === 'No, they did not bolt through',
+      ) ?? '',
+    furnitureNotes: existing?.furniture_notes ?? '',
+    bathroomNotes: existing?.bathroom_notes ?? '',
+    biggestIssue: existing?.biggest_issue ?? '',
+    overallBehavior: existing?.overall_behavior ?? '',
+    additionalComments: existing?.additional_comments ?? '',
+  })
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  feedbackDialog.value = true
+}
+
+function getFeedbackTimeInput(requireEnded: boolean) {
+  const actualStartAt =
+    feedbackForm.originalActualStartAt &&
+    feedbackForm.actualStartsAt === toLocalDateTime(feedbackForm.originalActualStartAt)
+      ? feedbackForm.originalActualStartAt
+      : fromLocalDateTime(feedbackForm.actualStartsAt)
+  const actualEndAt =
+    feedbackForm.originalActualEndAt &&
+    feedbackForm.actualEndsAt === toLocalDateTime(feedbackForm.originalActualEndAt)
+      ? feedbackForm.originalActualEndAt
+      : fromLocalDateTime(feedbackForm.actualEndsAt)
+  const actualStart = new Date(actualStartAt).getTime()
+  const actualEnd = new Date(actualEndAt).getTime()
+  if (actualStart >= actualEnd || actualStart > currentTime.value) {
+    throw new Error('Enter an actual start before the end time; the start cannot be in the future.')
+  }
+  if (
+    !hasQuarterHourPrecision(feedbackForm.actualStartsAt) ||
+    !hasQuarterHourPrecision(feedbackForm.actualEndsAt)
+  ) {
+    throw new Error('Choose actual times in 15-minute increments.')
+  }
+  if ((actualEnd - actualStart) / 3_600_000 > 504) {
+    throw new Error('The sitting duration must be no more than 504 hours.')
+  }
+  if (requireEnded && actualEnd > currentTime.value) {
+    throw new Error('You can submit the form after the actual sitting end time.')
+  }
+  return { actualStartAt, actualEndAt }
+}
+
+async function persistFeedbackDraft() {
+  if (!feedbackForm.sitterName.trim()) {
+    throw new Error('Enter your name before saving the feedback draft.')
+  }
+  if (!feedbackForm.dogId) throw new Error('Choose a dog for this feedback form.')
+  const { actualStartAt, actualEndAt } = getFeedbackTimeInput(false)
+  const feedbackId = await saveSitterFeedbackDraft({
+    feedbackId: feedbackForm.feedbackId,
+    requestId: selectedFeedbackRequest.value?.id ?? null,
+    dogId: feedbackForm.dogId,
+    sitterName: feedbackForm.sitterName,
+    actualStartAt,
+    actualEndAt,
+    adjustmentNotes: feedbackForm.adjustmentNotes,
+    childrenPetsNotes: feedbackForm.childrenPetsNotes,
+    groomingNotes: feedbackForm.groomingNotes,
+    greetingNotes: feedbackForm.greetingNotes,
+    publicConfidenceNotes: feedbackForm.publicConfidenceNotes,
+    doorwayBehavior: [feedbackForm.doorwayWaited, feedbackForm.doorwayBolted].filter(Boolean),
+    furnitureNotes: feedbackForm.furnitureNotes,
+    bathroomNotes: feedbackForm.bathroomNotes,
+    biggestIssue: feedbackForm.biggestIssue,
+    overallBehavior: feedbackForm.overallBehavior,
+    additionalComments: feedbackForm.additionalComments,
+  })
+  feedbackForm.feedbackId = feedbackId
+  feedbackForm.originalActualStartAt = actualStartAt
+  feedbackForm.originalActualEndAt = actualEndAt
+  feedbackRecords.value = await listSitterFeedback()
+  return feedbackId
+}
+
+async function saveFeedbackDraft() {
   errorMessage.value = ''
   noticeMessage.value = ''
   saving.value = true
   try {
-    const request = selectedCompletionRequest.value
-    const actualStartAt = fromLocalDateTime(completionForm.startsAt)
-    const actualEndAt = fromLocalDateTime(completionForm.endsAt)
-    const actualStart = new Date(actualStartAt).getTime()
-    const actualEnd = new Date(actualEndAt).getTime()
-
-    if (actualStart < new Date(request.request_start_at).getTime()) {
-      throw new Error('Actual start cannot be earlier than the approved start time.')
-    }
-    if (actualEnd > new Date(request.request_end_at).getTime()) {
-      throw new Error('Actual end cannot be later than the approved end time.')
-    }
-    if (actualStart >= actualEnd || actualEnd > Date.now()) {
-      throw new Error('Enter valid actual sitting times that have already ended.')
-    }
-    if (
-      !hasQuarterHourPrecision(completionForm.startsAt) ||
-      !hasQuarterHourPrecision(completionForm.endsAt)
-    ) {
-      throw new Error('Choose actual times in 15-minute increments.')
-    }
-
-    await completeSittingRequest(request.id, actualStartAt, actualEndAt)
-    completionDialog.value = false
-    selectedCompletionRequest.value = null
-    noticeMessage.value = `Sitting completed for ${request.dog_name}; actual time was recorded.`
-    await refreshData()
+    await persistFeedbackDraft()
+    noticeMessage.value = 'Draft saved. You can continue editing it until you submit.'
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : 'Could not record sitting completion.'
+      error instanceof Error ? error.message : 'Could not save your feedback draft.'
   } finally {
     saving.value = false
   }
 }
 
-function canSubmitFeedback(request: RequestWithDetails) {
-  return (
-    isSitter.value &&
-    request.sitter_user_id === authUser.value?.id &&
-    request.status === 'accepted' &&
-    new Date(request.actual_end_at ?? request.request_end_at).getTime() <= currentTime.value
-  )
-}
-
-function openFeedbackDialog(request: RequestWithDetails) {
-  selectedFeedbackRequest.value = request
-  Object.assign(feedbackForm, {
-    sitterName: authProfile.value?.display_name || authProfile.value?.email || '',
-    volunteerHours: Number(
-      (
-        (new Date(request.request_end_at).getTime() -
-          new Date(request.request_start_at).getTime()) /
-        3_600_000
-      ).toFixed(2),
-    ),
-    adjustmentNotes: '',
-    childrenPetsNotes: '',
-    groomingNotes: '',
-    greetingNotes: '',
-    publicConfidenceNotes: '',
-    doorwayWaited: '',
-    doorwayBolted: '',
-    furnitureNotes: '',
-    bathroomNotes: '',
-    biggestIssue: '',
-    overallBehavior: '',
-    additionalComments: '',
-  })
-  errorMessage.value = ''
-  feedbackDialog.value = true
-}
-
 async function submitFeedback() {
-  const request = selectedFeedbackRequest.value
-  if (!request) return
   errorMessage.value = ''
   noticeMessage.value = ''
   const requiredTextFields = [
@@ -797,33 +878,70 @@ async function submitFeedback() {
     errorMessage.value = 'Answer both doorway behavior questions.'
     return
   }
-  if (
-    !Number.isFinite(feedbackForm.volunteerHours) ||
-    feedbackForm.volunteerHours <= 0 ||
-    feedbackForm.volunteerHours > 504
-  ) {
-    errorMessage.value = 'The sitting duration must be greater than 0 and no more than 504 hours.'
-    return
-  }
 
   saving.value = true
   try {
-    const { doorwayWaited, doorwayBolted, ...feedbackResponses } = feedbackForm
-    await submitSitterFeedback({
-      requestId: request.id,
-      ...feedbackResponses,
-      doorwayBehavior: [doorwayWaited, doorwayBolted],
-    })
-    feedbackRequestIds.value = new Set([...feedbackRequestIds.value, request.id])
+    getFeedbackTimeInput(true)
+    const feedbackId = await persistFeedbackDraft()
+    await submitSitterFeedbackDraft(feedbackId)
     feedbackDialog.value = false
-    noticeMessage.value = 'Sitter feedback saved.'
+    noticeMessage.value = 'Feedback submitted. It is now locked while the Raiser reviews it.'
+    await refreshData()
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : 'Could not save your sitter feedback.'
+      error instanceof Error ? error.message : 'Could not submit your sitter feedback.'
   } finally {
     saving.value = false
   }
 }
+
+function openHistoryAdjustment(entry: SitterFeedback) {
+  selectedHistoryFeedback.value = entry
+  historyAdjustmentDialog.value = true
+}
+
+function openFeedbackForReview(request: RequestWithDetails) {
+  openDogFeedback(request.dog_id)
+}
+
+function openDogFeedback(dogId: string) {
+  void router.push({ name: 'dog-feedback', params: { dogId } })
+}
+
+function openFeedbackForHistory(entry: SitterFeedback) {
+  if (!entry.request_id) {
+    openUnscheduledFeedbackDialog(entry)
+    return
+  }
+  const request = myRequests.value.find((candidate) => candidate.id === entry.request_id)
+  if (!request) {
+    errorMessage.value = 'The scheduled sitting for this draft could not be found.'
+    return
+  }
+  openFeedbackDialog(request)
+}
+
+watch(
+  [currentTime, myRequests, feedbackRecords],
+  () => {
+    if (
+      !isSitter.value ||
+      feedbackDialog.value ||
+      requestDialog.value ||
+      availabilityDialog.value ||
+      sitterSheetDialog.value ||
+      document.visibilityState !== 'visible'
+    ) {
+      return
+    }
+    const activeRequest = myRequests.value.find(
+      (request) =>
+        canOpenFeedback(request) && !autoOpenedFeedbackRequestIds.has(request.id),
+    )
+    if (activeRequest) openFeedbackDialog(activeRequest)
+  },
+  { deep: true },
+)
 
 function canCancel(request: RequestWithDetails) {
   const isParty =
@@ -932,6 +1050,7 @@ onUnmounted(() => {
         <v-tabs v-model="tab" color="primary" class="sheet-tabs">
           <v-tab value="available">Available</v-tab>
           <v-tab value="my-requests">My requests</v-tab>
+          <v-tab v-if="isSitter" value="history">History</v-tab>
           <v-tab v-if="canManage" value="received">
             {{ isMaster ? 'Sitting history' : 'Requests for me' }}
             <v-badge
@@ -1301,8 +1420,8 @@ onUnmounted(() => {
                   }}
                 </p>
                 <p v-if="request.completed_at && request.actual_start_at && request.actual_end_at">
-                  Actual sitting: {{ formatTime(request.actual_start_at) }}–{{
-                    formatTime(request.actual_end_at)
+                  Actual sitting: {{ formatDateTime(request.actual_start_at) }}–{{
+                    formatDateTime(request.actual_end_at)
                   }}
                 </p>
                 <div
@@ -1314,6 +1433,9 @@ onUnmounted(() => {
                   class="request-contact-details"
                 >
                   <h3>Raiser contact information</h3>
+                  <p>
+                    Contact the Raiser to let them know you have accepted this timeslot.
+                  </p>
                   <div
                     v-for="contact in request.raiser_contacts"
                     :key="contact.user_id"
@@ -1339,20 +1461,26 @@ onUnmounted(() => {
                 >
                   No sitter sheet has been uploaded for this dog yet.
                 </p>
-                <p v-if="canSubmitFeedback(request) && feedbackRequestIds.has(request.id)">
-                  Feedback submitted. Thank you!
+                <p v-if="feedbackForRequest(request.id)?.feedback_status === 'draft'">
+                  Your feedback draft is saved and can be continued.
                 </p>
                 <p
                   v-if="
                     isSitter &&
                     request.status === 'accepted' &&
                     request.sitter_user_id === authUser?.id &&
-                    !canSubmitFeedback(request) &&
-                    !feedbackRequestIds.has(request.id)
+                    new Date(request.request_start_at).getTime() > currentTime
                   "
                   class="contact-missing"
                 >
-                  Sitter feedback opens after this sitting ends.
+                  Sitter feedback opens when the sitting begins.
+                </p>
+                <p v-if="feedbackForRequest(request.id)?.feedback_status === 'submitted'">
+                  Feedback submitted and waiting for Raiser approval.
+                </p>
+                <p v-if="feedbackForRequest(request.id)?.feedback_status === 'approved'">
+                  Feedback approved by
+                  {{ feedbackForRequest(request.id)?.approved_by_name || 'a Raiser or Master' }}.
                 </p>
               </div>
               <div class="request-actions">
@@ -1382,14 +1510,18 @@ onUnmounted(() => {
                   </v-btn>
                 </template>
                 <v-btn
-                  v-if="canSubmitFeedback(request) && !feedbackRequestIds.has(request.id)"
+                  v-if="canOpenFeedback(request)"
                   color="primary"
                   variant="tonal"
                   rounded="pill"
                   :loading="saving"
                   @click="openFeedbackDialog(request)"
                 >
-                  Submit sitter feedback
+                  {{
+                    feedbackForRequest(request.id)?.feedback_status === 'draft'
+                      ? 'Continue feedback'
+                      : 'Open sitter feedback'
+                  }}
                 </v-btn>
                 <v-btn
                   v-if="canCancel(request)"
@@ -1405,12 +1537,100 @@ onUnmounted(() => {
           </div>
         </v-window-item>
 
+        <v-window-item v-if="isSitter" value="history">
+          <div class="history-heading">
+            <div>
+              <p class="eyebrow">Your sitting records</p>
+              <h2>Feedback history</h2>
+            </div>
+            <v-btn
+              color="primary"
+              variant="tonal"
+              rounded="pill"
+              prepend-icon="mdi-plus"
+              :disabled="!dogs.length"
+              @click="openUnscheduledFeedbackDialog()"
+            >
+              Log an unscheduled sitting
+            </v-btn>
+          </div>
+          <p class="muted-copy">
+            Save a draft while you work. Submitting locks your answers until a Raiser approves them.
+          </p>
+          <div v-if="!myFeedbackHistory.length" class="empty-state">
+            No feedback forms yet. Use the button above to record an unscheduled sitting.
+          </div>
+          <div v-else class="request-list">
+            <article
+              v-for="entry in myFeedbackHistory"
+              :key="entry.id"
+              class="request-card"
+            >
+              <div class="request-copy">
+                <div class="request-title">
+                  <h2>{{ entry.dog_name }}</h2>
+                  <span class="status-pill" :class="`status-${entry.feedback_status}`">
+                    {{
+                      entry.feedback_status === 'draft'
+                        ? 'Draft'
+                        : entry.feedback_status === 'submitted'
+                          ? 'Awaiting approval'
+                          : 'Approved'
+                    }}
+                  </span>
+                </div>
+                <p>
+                  {{ formatDateTime(entry.actual_start_at) }}–
+                  {{ formatDateTime(entry.actual_end_at) }} ·
+                  {{ entry.volunteer_hours }} volunteer hours
+                </p>
+                <p v-if="entry.feedback_status === 'approved'">
+                  Approved by {{ entry.approved_by_name || 'a Raiser or Master' }}.
+                </p>
+                <p v-if="entry.raiser_adjusted_at" class="adjustment-indicator">
+                  The Raiser adjusted your sitting time.
+                  <v-btn
+                    variant="text"
+                    size="small"
+                    @click="openHistoryAdjustment(entry)"
+                  >
+                    View adjustment reason
+                  </v-btn>
+                </p>
+                <p
+                  v-if="
+                    entry.feedback_status === 'draft' &&
+                    entry.request_id &&
+                    !canContinueFeedback(entry)
+                  "
+                  class="contact-missing"
+                >
+                  This scheduled sitting is closed, so its draft can no longer be submitted.
+                </p>
+              </div>
+              <div class="request-actions">
+                <v-btn
+                  v-if="entry.feedback_status === 'draft' && canContinueFeedback(entry)"
+                  color="primary"
+                  variant="tonal"
+                  rounded="pill"
+                  @click="openFeedbackForHistory(entry)"
+                >
+                  Continue draft
+                </v-btn>
+              </div>
+            </article>
+          </div>
+        </v-window-item>
+
         <v-window-item v-if="canManage" value="received">
           <div v-if="loading" class="empty-state">Loading requests…</div>
           <div v-else-if="!receivedRequests.length" class="empty-state">
             {{
               isMaster
-                ? 'No sitting requests have been recorded.'
+                ? unplannedFeedbackFollowups.length
+                  ? 'No scheduled requests; unscheduled feedback follow-ups are listed below.'
+                  : 'No sitting requests have been recorded.'
                 : 'No sitting requests have been made for your availability.'
             }}
           </div>
@@ -1433,10 +1653,13 @@ onUnmounted(() => {
                     formatTime(request.request_end_at)
                   }}
                 </p>
+                <p v-if="isMaster && request.status === 'accepted' && !request.completed_at">
+                  Sitter sheet status: {{ feedbackStatusLabel(feedbackForRequest(request.id)) }}
+                </p>
                 <div
                   v-if="
                     request.status === 'accepted' &&
-                    request.raiser_user_ids.includes(authUser?.id ?? '') &&
+                    (isMaster || request.raiser_user_ids.includes(authUser?.id ?? '')) &&
                     request.sitter_email
                   "
                   class="request-contact-details"
@@ -1472,8 +1695,8 @@ onUnmounted(() => {
                   {{ formatDateTime(request.completed_at) }}
                 </p>
                 <p v-if="request.completed_at && request.actual_start_at && request.actual_end_at">
-                  Actual sitting: {{ formatTime(request.actual_start_at) }}–{{
-                    formatTime(request.actual_end_at)
+                  Actual sitting: {{ formatDateTime(request.actual_start_at) }}–{{
+                    formatDateTime(request.actual_end_at)
                   }}
                 </p>
               </div>
@@ -1498,19 +1721,18 @@ onUnmounted(() => {
                   </v-btn>
                 </template>
                 <v-btn
-                  v-else-if="
+                  v-if="
                     request.status === 'accepted' &&
                     !request.completed_at &&
-                    (isMaster || request.raiser_user_ids.includes(authUser?.id ?? '')) &&
-                    new Date(request.request_start_at).getTime() <= currentTime
+                    feedbackForRequest(request.id)?.feedback_status === 'submitted' &&
+                    (isMaster || request.raiser_user_ids.includes(authUser?.id ?? ''))
                   "
                   color="primary"
                   variant="tonal"
                   rounded="pill"
-                  :loading="saving"
-                  @click="openCompletionDialog(request)"
+                  @click="openFeedbackForReview(request)"
                 >
-                  {{ isMaster ? 'Record sitting completion' : 'Confirm completed' }}
+                  Review sitter feedback
                 </v-btn>
                 <v-btn
                   v-else-if="canCancel(request) && !canManagerRemove(request)"
@@ -1533,6 +1755,66 @@ onUnmounted(() => {
               </div>
             </article>
           </div>
+          <section
+            v-if="isMaster && unplannedFeedbackFollowups.length"
+            class="unplanned-followups"
+          >
+            <div class="section-title">
+              <div>
+                <p class="eyebrow">Unscheduled forms</p>
+                <h2>Feedback follow-ups</h2>
+              </div>
+            </div>
+            <article
+              v-for="entry in unplannedFeedbackFollowups"
+              :key="entry.id"
+              class="request-card"
+            >
+              <div class="request-copy">
+                <div class="request-title">
+                  <h2>{{ entry.dog_name }} · {{ entry.sitter_name }}</h2>
+                  <span class="status-pill" :class="`status-${entry.feedback_status}`">
+                    {{ feedbackStatusLabel(entry) }}
+                  </span>
+                </div>
+                <p>
+                  {{ formatDateTime(entry.actual_start_at) }}–
+                  {{ formatDateTime(entry.actual_end_at) }}
+                </p>
+                <div class="request-contact-details">
+                  <h3>Sitter contact information</h3>
+                  <a
+                    v-if="entry.sitter_email"
+                    class="contact-link"
+                    :href="`mailto:${entry.sitter_email}`"
+                  >
+                    {{ entry.sitter_email }}
+                  </a>
+                  <a
+                    v-if="entry.sitter_phone"
+                    class="contact-link"
+                    :href="phoneHref(entry.sitter_phone)"
+                  >
+                    {{ entry.sitter_phone }}
+                  </a>
+                  <span v-if="!entry.sitter_email && !entry.sitter_phone" class="contact-missing">
+                    No contact information is available.
+                  </span>
+                </div>
+              </div>
+              <div class="request-actions">
+                <v-btn
+                  v-if="entry.feedback_status === 'submitted'"
+                  color="primary"
+                  variant="tonal"
+                  rounded="pill"
+                  @click="openDogFeedback(entry.dog_id)"
+                >
+                  Review feedback
+                </v-btn>
+              </div>
+            </article>
+          </section>
         </v-window-item>
       </v-window>
     </v-container>
@@ -1598,47 +1880,29 @@ onUnmounted(() => {
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="completionDialog" max-width="620">
-      <v-card class="dialog-card">
-        <v-card-title>Confirm completed sitting</v-card-title>
-        <v-card-text>
-          <p v-if="selectedCompletionRequest" class="dialog-description">
-            {{ selectedCompletionRequest.dog_name }} ·
-            {{ formatDate(selectedCompletionRequest.request_start_at) }}. Enter the actual start and
-            end times within the approved interval. Only confirm after the sitting has ended.
-          </p>
-          <div class="time-fields">
-            <QuarterHourDateTimeField v-model="completionForm.startsAt" label="Actual start" />
-            <QuarterHourDateTimeField v-model="completionForm.endsAt" label="Actual end" />
-          </div>
-          <p class="validation-hint">
-            Actual times are recorded in 15-minute increments and must have already ended. A shorter
-            sitting is okay.
-          </p>
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="completionDialog = false">Cancel</v-btn>
-          <v-btn color="primary" rounded="pill" :loading="saving" @click="completeRequest">
-            Save completion
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
     <v-dialog v-model="feedbackDialog" max-width="760" scrollable>
       <v-card class="dialog-card">
-        <v-card-title>Sitter feedback</v-card-title>
+        <v-card-title>
+          {{ selectedFeedbackRequest ? 'Sitter feedback' : 'Unscheduled sitting feedback' }}
+        </v-card-title>
         <v-card-text>
           <p v-if="selectedFeedbackRequest" class="dialog-description">
-            {{ selectedFeedbackRequest.dog_name }} · scheduled to start
+            {{ selectedFeedbackRequest.dog_name }} · scheduled for
             {{ formatDate(selectedFeedbackRequest.request_start_at) }}. This feedback is shared with
             the dog’s assigned Raisers and Masters.
           </p>
+          <v-select
+            v-else
+            v-model="feedbackForm.dogId"
+            :items="dogs.map((dog) => ({ title: dog.name, value: dog.id }))"
+            label="Dog"
+            required
+            variant="outlined"
+          />
           <v-alert type="warning" variant="tonal" density="compact" class="mb-4">
-            This form opens after the sitting ends. Submitting saves it permanently for now; it
-            cannot currently be edited or reopened, and volunteer hours do not have a separate
-            approval step.
+            Save a draft as you work. Submitting locks your answers; the Raiser may adjust only the
+            sitting time before approval. Volunteer hours are calculated from the actual start and
+            end times.
           </v-alert>
           <p class="feedback-question">What is your name?</p>
           <v-text-field
@@ -1649,29 +1913,26 @@ onUnmounted(() => {
             required
             variant="outlined"
           />
-          <p class="feedback-question">What date did you start sitting the puppy?</p>
+          <p class="feedback-question">When did you actually start and finish sitting?</p>
+          <div class="time-fields">
+            <QuarterHourDateTimeField v-model="feedbackForm.actualStartsAt" label="Actual start" />
+            <QuarterHourDateTimeField v-model="feedbackForm.actualEndsAt" label="Actual end" />
+          </div>
+          <p class="validation-hint">
+            Enter actual times in 15-minute increments. You can record a time outside the scheduled
+            Sitter Sheet interval.
+          </p>
+          <p v-if="feedbackEndTime && feedbackEndTime > currentTime" class="validation-hint">
+            Submit will be available after the actual sitting end time.
+          </p>
+          <p class="feedback-question">Volunteer hours (calculated from actual time)</p>
           <v-text-field
-            :model-value="
-              selectedFeedbackRequest ? formatDate(selectedFeedbackRequest.request_start_at) : ''
-            "
-            label="Sitting date"
-            aria-label="What date did you start sitting the puppy?"
-            readonly
-            variant="outlined"
-          />
-          <p class="feedback-question">How long did you puppy sit? (for volunteer hours)</p>
-          <v-text-field
-            v-model.number="feedbackForm.volunteerHours"
+            :model-value="feedbackHours ?? ''"
             label="Hours"
-            aria-label="How long did you puppy sit? (for volunteer hours)"
-            type="number"
-            min="0"
-            max="504"
-            step="0.25"
+            aria-label="Volunteer hours calculated from actual sitting time"
             readonly
-            hint="Calculated from the requested Sitter Sheet time. A Master can correct it after submission."
+            hint="Calculated from the actual start and end times."
             persistent-hint
-            required
             variant="outlined"
           />
           <p class="feedback-question">
@@ -1801,9 +2062,56 @@ onUnmounted(() => {
         <v-card-actions>
           <v-spacer />
           <v-btn variant="text" @click="feedbackDialog = false">Cancel</v-btn>
-          <v-btn color="primary" rounded="pill" :loading="saving" @click="submitFeedback">
-            Submit feedback
+          <v-btn variant="tonal" rounded="pill" :loading="saving" @click="saveFeedbackDraft">
+            Save draft
           </v-btn>
+          <v-btn
+            color="primary"
+            rounded="pill"
+            :loading="saving"
+            :disabled="!feedbackCanSubmit"
+            @click="submitFeedback"
+          >
+            Submit for approval
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="historyAdjustmentDialog" max-width="520">
+      <v-card class="dialog-card">
+        <v-card-title>Raiser time adjustment</v-card-title>
+        <v-card-text v-if="selectedHistoryFeedback">
+          <p>
+            Submitted:
+            {{
+              formatDateTime(
+                selectedHistoryFeedback.submitted_start_at ??
+                  selectedHistoryFeedback.actual_start_at,
+              )
+            }}–
+            {{
+              formatDateTime(
+                selectedHistoryFeedback.submitted_end_at ??
+                  selectedHistoryFeedback.actual_end_at,
+              )
+            }}
+          </p>
+          <p>
+            Approved:
+            {{ formatDateTime(selectedHistoryFeedback.actual_start_at) }}–
+            {{ formatDateTime(selectedHistoryFeedback.actual_end_at) }}
+          </p>
+          <p>
+            Adjusted by {{ selectedHistoryFeedback.raiser_adjusted_by_name || 'a Raiser' }}.
+          </p>
+          <v-alert type="info" variant="tonal">
+            {{ selectedHistoryFeedback.raiser_adjustment_reason }}
+          </v-alert>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="historyAdjustmentDialog = false">Close</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -2501,6 +2809,43 @@ h1 {
   background: #edf1f5;
 }
 
+.status-draft {
+  color: #805a11;
+  background: #fff3d3;
+}
+
+.status-submitted {
+  color: #245c86;
+  background: #e7f2fb;
+}
+
+.status-approved {
+  color: #176345;
+  background: #e3f4eb;
+}
+
+.history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.adjustment-indicator {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--color-heading) !important;
+}
+
+.unplanned-followups {
+  display: grid;
+  gap: 12px;
+  margin-top: 28px;
+}
+
 .request-actions {
   display: flex;
   flex: 0 0 auto;
@@ -2580,6 +2925,11 @@ h1 {
   }
 
   .sheet-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .history-heading {
     align-items: flex-start;
     flex-direction: column;
   }

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { authUser, refreshProfile } from '@/lib/auth'
 import { requireSupabase } from '@/lib/supabase'
+import { useDisplay } from 'vuetify'
 import type { AppRole, MemberAccount, Profile, RaiserCard } from '@/types/app'
 import {
   deleteRaiserPhoto,
@@ -58,6 +59,13 @@ const uploadingSitterSheetDogId = ref<string | null>(null)
 const downloadingSitterSheetDogId = ref<string | null>(null)
 const sitterSheetError = ref('')
 const sitterSheetNotice = ref('')
+const { width } = useDisplay()
+const isDesktop = computed(() => width.value > 900)
+const directoryPageSize = 6
+const cardSearch = ref('')
+const dogSearch = ref('')
+const cardPage = ref(1)
+const dogPage = ref(1)
 const dogForm = reactive({
   id: null as string | null,
   name: '',
@@ -82,6 +90,78 @@ function emptyCard(): RaiserCardInput {
 }
 
 const cardForm = reactive<RaiserCardInput>(emptyCard())
+const filteredCards = computed(() => {
+  const query = cardSearch.value.trim().toLowerCase()
+  return cards.value
+    .filter(
+      (card) =>
+        !query ||
+        `${card.dog_name} ${card.raisers_name}`.toLowerCase().includes(query),
+    )
+    .sort(
+      (left, right) =>
+        Number(right.category === 'current') - Number(left.category === 'current') ||
+        left.sort_order - right.sort_order ||
+        left.dog_name.localeCompare(right.dog_name, undefined, { sensitivity: 'base' }) ||
+        left.raisers_name.localeCompare(right.raisers_name, undefined, { sensitivity: 'base' }),
+    )
+})
+const filteredDogs = computed(() => {
+  const query = dogSearch.value.trim().toLowerCase()
+  return dogs.value
+    .filter((dog) => !query || dog.name.toLowerCase().includes(query))
+    .sort(
+      (left, right) =>
+        Number(right.active) - Number(left.active) ||
+        left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }),
+    )
+})
+const cardPageCount = computed(() =>
+  Math.max(1, Math.ceil(filteredCards.value.length / directoryPageSize)),
+)
+const dogPageCount = computed(() =>
+  Math.max(1, Math.ceil(filteredDogs.value.length / directoryPageSize)),
+)
+const displayedCards = computed(() =>
+  isDesktop.value
+    ? filteredCards.value.slice(
+        (cardPage.value - 1) * directoryPageSize,
+        cardPage.value * directoryPageSize,
+      )
+    : filteredCards.value,
+)
+const displayedDogs = computed(() =>
+  isDesktop.value
+    ? filteredDogs.value.slice(
+        (dogPage.value - 1) * directoryPageSize,
+        dogPage.value * directoryPageSize,
+      )
+    : filteredDogs.value,
+)
+const cardRangeStart = computed(
+  () => (filteredCards.value.length ? (cardPage.value - 1) * directoryPageSize + 1 : 0),
+)
+const cardRangeEnd = computed(() =>
+  Math.min(cardPage.value * directoryPageSize, filteredCards.value.length),
+)
+const dogRangeStart = computed(
+  () => (filteredDogs.value.length ? (dogPage.value - 1) * directoryPageSize + 1 : 0),
+)
+const dogRangeEnd = computed(() =>
+  Math.min(dogPage.value * directoryPageSize, filteredDogs.value.length),
+)
+
+watch([cardSearch, dogSearch, isDesktop], () => {
+  cardPage.value = 1
+  dogPage.value = 1
+})
+watch(cardPageCount, (pageCount) => {
+  if (cardPage.value > pageCount) cardPage.value = pageCount
+})
+watch(dogPageCount, (pageCount) => {
+  if (dogPage.value > pageCount) dogPage.value = pageCount
+})
+
 const filteredProfiles = computed(() => {
   const query = profileSearch.value.trim().toLowerCase()
   const visibleProfiles = profiles.value.filter(
@@ -891,46 +971,82 @@ onMounted(() => {
               <div class="section-heading">
                 <div>
                   <h2>Public directory</h2>
-                  <p>{{ cards.length }} raiser cards</p>
+                  <p>{{ filteredCards.length }} of {{ cards.length }} raiser cards</p>
                 </div>
                 <v-btn variant="text" :loading="loading" @click="loadDashboard">Refresh</v-btn>
               </div>
 
               <div v-if="loading && !cards.length" class="empty-state">Loading cards…</div>
               <div v-else-if="!cards.length" class="empty-state">No raiser cards yet.</div>
-              <v-card v-for="card in cards" :key="card.id" class="directory-card" elevation="0">
-                <v-img
-                  :src="card.imageSrc"
-                  :alt="card.dog_name"
-                  width="72"
-                  height="72"
-                  cover
-                  class="directory-image"
+              <template v-else>
+                <v-text-field
+                  v-model="cardSearch"
+                  label="Search cards by dog or Raiser"
+                  prepend-inner-icon="mdi-magnify"
+                  clearable
+                  hide-details
+                  variant="outlined"
+                  class="directory-search mb-4"
                 />
-                <div class="directory-copy">
-                  <strong>{{ card.raisers_name }} & {{ card.dog_name }}</strong>
-                  <span
-                    >{{ card.category === 'current' ? 'Current raiser' : 'Alumni' }} ·
-                    {{ card.date_label || 'No status' }}</span
+                <div v-if="!filteredCards.length" class="empty-state">
+                  No raiser cards match “{{ cardSearch.trim() }}”.
+                </div>
+                <template v-else>
+                  <v-card
+                    v-for="card in displayedCards"
+                    :key="card.id"
+                    class="directory-card"
+                    elevation="0"
                   >
-                  <span v-if="!card.published" class="unpublished-label">Hidden from public</span>
-                </div>
-                <div class="directory-actions">
-                  <v-btn
-                    icon="mdi-pencil"
-                    variant="text"
-                    aria-label="Edit card"
-                    @click="editCard(card)"
-                  />
-                  <v-btn
-                    icon="mdi-delete-outline"
-                    variant="text"
-                    color="error"
-                    aria-label="Delete card"
-                    @click="deleteCard(card)"
-                  />
-                </div>
-              </v-card>
+                    <v-img
+                      :src="card.imageSrc"
+                      :alt="card.dog_name"
+                      width="72"
+                      height="72"
+                      cover
+                      class="directory-image"
+                    />
+                    <div class="directory-copy">
+                      <strong>{{ card.raisers_name }} & {{ card.dog_name }}</strong>
+                      <span
+                        >{{ card.category === 'current' ? 'Current raiser' : 'Alumni' }} ·
+                        {{ card.date_label || 'No status' }}</span
+                      >
+                      <span v-if="!card.published" class="unpublished-label">
+                        Hidden from public
+                      </span>
+                    </div>
+                    <div class="directory-actions">
+                      <v-btn
+                        icon="mdi-pencil"
+                        variant="text"
+                        aria-label="Edit card"
+                        @click="editCard(card)"
+                      />
+                      <v-btn
+                        icon="mdi-delete-outline"
+                        variant="text"
+                        color="error"
+                        aria-label="Delete card"
+                        @click="deleteCard(card)"
+                      />
+                    </div>
+                  </v-card>
+                  <div v-if="isDesktop" class="directory-pagination">
+                    <span>
+                      Showing {{ cardRangeStart }}–{{ cardRangeEnd }} of {{ filteredCards.length }}
+                    </span>
+                    <v-pagination
+                      v-if="cardPageCount > 1"
+                      v-model="cardPage"
+                      :length="cardPageCount"
+                      :total-visible="5"
+                      density="comfortable"
+                      rounded="circle"
+                    />
+                  </div>
+                </template>
+              </template>
             </section>
           </section>
         </v-window-item>
@@ -1202,97 +1318,128 @@ onMounted(() => {
               <div v-else-if="!dogs.length" class="empty-state">
                 No dogs yet. Create a dog and optionally assign one or more Raiser accounts.
               </div>
+              <template v-else>
+                <v-text-field
+                  v-model="dogSearch"
+                  label="Search dogs by name"
+                  prepend-inner-icon="mdi-magnify"
+                  clearable
+                  hide-details
+                  variant="outlined"
+                  class="directory-search mb-4"
+                />
+                <div v-if="!filteredDogs.length" class="empty-state">
+                  No dogs match “{{ dogSearch.trim() }}”.
+                </div>
+              </template>
               <v-alert v-if="sitterSheetError" type="error" variant="tonal" class="mb-4">
                 {{ sitterSheetError }}
               </v-alert>
               <v-alert v-if="sitterSheetNotice" type="success" variant="tonal" class="mb-4">
                 {{ sitterSheetNotice }}
               </v-alert>
-              <v-card
-                v-for="dog in dogs"
-                :key="dog.id"
-                class="directory-card dog-directory-card"
-                elevation="0"
-              >
-                <div class="directory-copy">
-                  <strong>{{ dog.name }}</strong>
-                  <span>{{ dog.active ? 'Active' : 'Inactive' }}</span>
-                  <span>
-                    Raisers:
-                    {{
-                      dog.raiser_user_ids
-                        .map(
-                          (id) =>
-                            profiles.find((profile) => profile.user_id === id)?.display_name ||
-                            profiles.find((profile) => profile.user_id === id)?.email,
-                        )
-                        .filter(Boolean)
-                        .join(', ') || 'None assigned'
-                    }}
-                  </span>
-                </div>
-                <div class="directory-actions">
-                  <v-btn
-                    :to="{ name: 'dog-feedback', params: { dogId: dog.id } }"
-                    icon="mdi-clipboard-text"
-                    variant="text"
-                    :aria-label="`View ${dog.name} sitting feedback`"
-                  />
-                  <v-btn
-                    icon="mdi-pencil"
-                    variant="text"
-                    :aria-label="`Edit ${dog.name}`"
-                    @click="editDog(dog)"
-                  />
-                </div>
-                <div class="sitter-sheet-admin">
-                  <div class="sitter-sheet-admin-status">
-                    <strong>Sitter sheet</strong>
+              <template v-if="filteredDogs.length">
+                <v-card
+                  v-for="dog in displayedDogs"
+                  :key="dog.id"
+                  class="directory-card dog-directory-card"
+                  elevation="0"
+                >
+                  <div class="directory-copy">
+                    <strong>{{ dog.name }}</strong>
+                    <span>{{ dog.active ? 'Active' : 'Inactive' }}</span>
                     <span>
+                      Raisers:
                       {{
-                        sitterSheetDogIds.has(dog.id) ? 'Current PDF uploaded' : 'No sheet uploaded'
+                        dog.raiser_user_ids
+                          .map(
+                            (id) =>
+                              profiles.find((profile) => profile.user_id === id)?.display_name ||
+                              profiles.find((profile) => profile.user_id === id)?.email,
+                          )
+                          .filter(Boolean)
+                          .join(', ') || 'None assigned'
                       }}
                     </span>
                   </div>
-                  <v-file-input
-                    v-model="sitterSheetFiles[dog.id]"
-                    label="Choose PDF"
-                    accept="application/pdf,.pdf"
-                    :disabled="uploadingSitterSheetDogId !== null"
-                    :hint="
-                      sitterSheetDogIds.has(dog.id)
-                        ? 'PDF only, up to 5 MB.'
-                        : 'PDF only, up to 5 MB.'
-                    "
-                    persistent-hint
-                    prepend-icon="mdi-file-pdf-box"
-                    variant="outlined"
-                    density="compact"
-                    hide-details="auto"
-                  />
-                  <div class="sitter-sheet-admin-actions">
+                  <div class="directory-actions">
                     <v-btn
-                      v-if="sitterSheetDogIds.has(dog.id)"
+                      :to="{ name: 'dog-feedback', params: { dogId: dog.id } }"
+                      icon="mdi-clipboard-text"
                       variant="text"
-                      prepend-icon="mdi-download"
-                      :loading="downloadingSitterSheetDogId === dog.id"
-                      @click="downloadSitterSheet(dog)"
-                    >
-                      Download
-                    </v-btn>
+                      :aria-label="`View ${dog.name} sitting feedback`"
+                    />
                     <v-btn
-                      color="primary"
-                      variant="tonal"
-                      prepend-icon="mdi-upload"
-                      :disabled="!sitterSheetFiles[dog.id] || uploadingSitterSheetDogId !== null"
-                      :loading="uploadingSitterSheetDogId === dog.id"
-                      @click="uploadSitterSheet(dog)"
-                    >
-                      {{ sitterSheetDogIds.has(dog.id) ? 'Replace sheet' : 'Upload sheet' }}
-                    </v-btn>
+                      icon="mdi-pencil"
+                      variant="text"
+                      :aria-label="`Edit ${dog.name}`"
+                      @click="editDog(dog)"
+                    />
                   </div>
+                  <div class="sitter-sheet-admin">
+                    <div class="sitter-sheet-admin-status">
+                      <strong>Sitter sheet</strong>
+                      <span>
+                        {{
+                          sitterSheetDogIds.has(dog.id)
+                            ? 'Current PDF uploaded'
+                            : 'No sheet uploaded'
+                        }}
+                      </span>
+                    </div>
+                    <v-file-input
+                      v-model="sitterSheetFiles[dog.id]"
+                      label="Choose PDF"
+                      accept="application/pdf,.pdf"
+                      :disabled="uploadingSitterSheetDogId !== null"
+                      :hint="
+                        sitterSheetDogIds.has(dog.id)
+                          ? 'PDF only, up to 5 MB.'
+                          : 'PDF only, up to 5 MB.'
+                      "
+                      persistent-hint
+                      prepend-icon="mdi-file-pdf-box"
+                      variant="outlined"
+                      density="compact"
+                      hide-details="auto"
+                    />
+                    <div class="sitter-sheet-admin-actions">
+                      <v-btn
+                        v-if="sitterSheetDogIds.has(dog.id)"
+                        variant="text"
+                        prepend-icon="mdi-download"
+                        :loading="downloadingSitterSheetDogId === dog.id"
+                        @click="downloadSitterSheet(dog)"
+                      >
+                        Download
+                      </v-btn>
+                      <v-btn
+                        color="primary"
+                        variant="tonal"
+                        prepend-icon="mdi-upload"
+                        :disabled="!sitterSheetFiles[dog.id] || uploadingSitterSheetDogId !== null"
+                        :loading="uploadingSitterSheetDogId === dog.id"
+                        @click="uploadSitterSheet(dog)"
+                      >
+                        {{ sitterSheetDogIds.has(dog.id) ? 'Replace sheet' : 'Upload sheet' }}
+                      </v-btn>
+                    </div>
+                  </div>
+                </v-card>
+                <div v-if="isDesktop" class="directory-pagination">
+                  <span>
+                    Showing {{ dogRangeStart }}–{{ dogRangeEnd }} of {{ filteredDogs.length }}
+                  </span>
+                  <v-pagination
+                    v-if="dogPageCount > 1"
+                    v-model="dogPage"
+                    :length="dogPageCount"
+                    :total-visible="5"
+                    density="comfortable"
+                    rounded="circle"
+                  />
                 </div>
-              </v-card>
+              </template>
             </section>
           </section>
         </v-window-item>
@@ -1530,6 +1677,20 @@ h1 {
   padding: 28px 16px;
   color: var(--color-muted);
   text-align: center;
+}
+
+.directory-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  color: var(--color-muted);
+  font-size: 0.84rem;
+}
+
+.directory-pagination :deep(.v-pagination) {
+  flex: 0 0 auto;
 }
 
 .profile-table {
