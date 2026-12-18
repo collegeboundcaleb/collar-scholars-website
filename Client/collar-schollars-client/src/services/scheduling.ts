@@ -126,6 +126,13 @@ export async function removeAcceptedSitting(requestId: string) {
   if (error) throw error;
 }
 
+export async function markSittingRequestNotHeld(requestId: string) {
+  const { error } = await requireSupabase().rpc("mark_sitting_request_not_held", {
+    p_request_id: requestId,
+  });
+  if (error) throw error;
+}
+
 export function getOpenIntervals(
   blocks: AvailabilityBlock[],
   reservations: ReservedInterval[],

@@ -34,10 +34,12 @@ import {
   listAvailabilityBlocks,
   listReservedIntervals,
   listSittingRequests,
+  markSittingRequestNotHeld,
   removeAcceptedSitting,
   updateAvailabilityBlock,
 } from '@/services/scheduling'
 import {
+  discardSitterFeedbackDraft,
   listSitterFeedback,
   saveSitterFeedbackDraft,
   submitSitterFeedbackDraft,
@@ -235,9 +237,15 @@ const myFeedbackHistory = computed(() =>
     ),
 )
 const receivedRequests = computed(() =>
-  requests.value.filter(
-    (request) => isMaster.value || request.raiser_user_ids.includes(authUser.value?.id ?? ''),
-  ),
+  requests.value
+    .filter(
+      (request) => isMaster.value || request.raiser_user_ids.includes(authUser.value?.id ?? ''),
+    )
+    .sort(
+      (left, right) =>
+        Number(canMarkSittingNotHeld(right)) - Number(canMarkSittingNotHeld(left)) ||
+        right.request_start_at.localeCompare(left.request_start_at),
+    ),
 )
 const unplannedFeedbackFollowups = computed(() =>
   feedbackRecords.value.filter(
@@ -245,7 +253,10 @@ const unplannedFeedbackFollowups = computed(() =>
   ),
 )
 const pendingReceivedCount = computed(
-  () => receivedRequests.value.filter((request) => request.status === 'pending').length,
+  () =>
+    receivedRequests.value.filter(
+      (request) => request.status === 'pending' || canMarkSittingNotHeld(request),
+    ).length,
 )
 
 function formatTime(dateTime: string) {
@@ -685,6 +696,29 @@ async function cancelRequest(request: RequestWithDetails, asManager = false) {
   }
 }
 
+async function markSittingNotHeld(request: RequestWithDetails) {
+  if (
+    !window.confirm(
+      `Mark ${request.dog_name}'s sitting as not held? Only do this if the sitting did not take place. This closes the request and keeps it in history.`,
+    )
+  ) {
+    return
+  }
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  saving.value = true
+  try {
+    await markSittingRequestNotHeld(request.id)
+    await refreshData()
+    noticeMessage.value = 'Sitting marked as not held. Its record remains in history.'
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : 'Could not close this sitting as not held.'
+  } finally {
+    saving.value = false
+  }
+}
+
 function canOpenFeedback(request: RequestWithDetails) {
   const feedback = feedbackForRequest(request.id)
   return (
@@ -854,6 +888,32 @@ async function saveFeedbackDraft() {
   }
 }
 
+async function discardFeedbackDraft(entry: SitterFeedback) {
+  if (entry.feedback_status !== 'draft') return
+  if (
+    !window.confirm(
+      `Discard the unsubmitted feedback draft for ${entry.dog_name}? This cannot be undone.`,
+    )
+  ) {
+    return
+  }
+
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  saving.value = true
+  try {
+    await discardSitterFeedbackDraft(entry.id)
+    if (entry.request_id) autoOpenedFeedbackRequestIds.add(entry.request_id)
+    await refreshData()
+    noticeMessage.value = 'Unsubmitted feedback draft discarded.'
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : 'Could not discard this feedback draft.'
+  } finally {
+    saving.value = false
+  }
+}
+
 async function submitFeedback() {
   errorMessage.value = ''
   noticeMessage.value = ''
@@ -963,7 +1023,19 @@ function canManagerRemove(request: RequestWithDetails) {
   )
 }
 
+function canMarkSittingNotHeld(request: RequestWithDetails) {
+  return (
+    canManagerRemove(request) &&
+    !request.completed_at &&
+    request.feedback_status === null &&
+    new Date(request.request_end_at).getTime() <= currentTime.value
+  )
+}
+
 function statusLabel(request: RequestWithDetails) {
+  if (request.status === 'canceled' && request.cancellation_reason === 'not_held') {
+    return 'Not held'
+  }
   if (request.status === 'canceled' && request.completed_at) return 'Removed after completion'
   if (request.completed_at) return 'Completed'
   if (
@@ -972,6 +1044,12 @@ function statusLabel(request: RequestWithDetails) {
     new Date(request.request_end_at).getTime() > currentTime.value
   ) {
     return 'Currently sitting'
+  }
+  if (
+    request.status === 'accepted' &&
+    new Date(request.request_end_at).getTime() <= currentTime.value
+  ) {
+    return 'Past scheduled end'
   }
   return {
     pending: 'Awaiting Raiser',
@@ -1372,7 +1450,17 @@ onUnmounted(() => {
                     {{ formatRequestRange(request.request_start_at, request.request_end_at) }}
                   </span>
                   <v-btn
-                    v-if="canManagerRemove(request)"
+                    v-if="canMarkSittingNotHeld(request)"
+                    color="error"
+                    variant="text"
+                    size="small"
+                    :loading="saving"
+                    @click="markSittingNotHeld(request)"
+                  >
+                    Mark not held
+                  </v-btn>
+                  <v-btn
+                    v-else-if="canManagerRemove(request)"
                     color="error"
                     variant="text"
                     size="small"
@@ -1618,6 +1706,16 @@ onUnmounted(() => {
                 >
                   Continue draft
                 </v-btn>
+                <v-btn
+                  v-if="entry.feedback_status === 'draft'"
+                  color="error"
+                  variant="text"
+                  prepend-icon="mdi-delete-outline"
+                  :loading="saving"
+                  @click="discardFeedbackDraft(entry)"
+                >
+                  Discard draft
+                </v-btn>
               </div>
             </article>
           </div>
@@ -1686,7 +1784,14 @@ onUnmounted(() => {
                   {{ formatDateTime(request.decided_at) }}
                 </p>
                 <p v-if="request.status === 'canceled' && request.canceled_at">
-                  {{ request.completed_at ? 'Removed' : 'Canceled' }} by
+                  {{
+                    request.cancellation_reason === 'not_held'
+                      ? 'Marked not held'
+                      : request.completed_at
+                        ? 'Removed'
+                        : 'Canceled'
+                  }}
+                  by
                   {{ request.canceled_by_name || 'a member' }} ·
                   {{ formatDateTime(request.canceled_at) }}
                 </p>
@@ -1701,6 +1806,16 @@ onUnmounted(() => {
                 </p>
               </div>
               <div class="request-actions">
+                <v-btn
+                  v-if="canMarkSittingNotHeld(request)"
+                  color="error"
+                  variant="tonal"
+                  rounded="pill"
+                  :loading="saving"
+                  @click="markSittingNotHeld(request)"
+                >
+                  Mark not held
+                </v-btn>
                 <template v-if="request.status === 'pending'">
                   <v-btn
                     color="primary"
@@ -1744,7 +1859,7 @@ onUnmounted(() => {
                   Cancel sitting
                 </v-btn>
                 <v-btn
-                  v-if="canManagerRemove(request)"
+                  v-if="canManagerRemove(request) && !canMarkSittingNotHeld(request)"
                   color="error"
                   variant="text"
                   :loading="saving"

@@ -1,6 +1,7 @@
 export type AppRole = "master" | "raiser" | "sitter" | "member";
 export type RaiserCardCategory = "current" | "alumni";
 export type SittingRequestStatus = "pending" | "accepted" | "declined" | "canceled";
+export type SitterFeedbackStatus = "draft" | "submitted" | "approved";
 
 export interface Profile {
   user_id: string;
@@ -80,6 +81,8 @@ export interface SittingRequest {
   created_at: string;
   decided_at: string | null;
   canceled_at: string | null;
+  cancellation_reason: "not_held" | null;
+  feedback_status: SitterFeedbackStatus | null;
   decided_by: string | null;
   canceled_by: string | null;
 }
@@ -142,7 +145,7 @@ export interface SitterFeedback {
   overall_behavior: string;
   additional_comments: string;
   submitted_at: string | null;
-  feedback_status: "draft" | "submitted" | "approved";
+  feedback_status: SitterFeedbackStatus;
   actual_start_at: string;
   actual_end_at: string;
   submitted_start_at: string | null;

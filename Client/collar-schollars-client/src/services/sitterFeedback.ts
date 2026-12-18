@@ -69,6 +69,13 @@ export async function submitSitterFeedbackDraft(feedbackId: string) {
   if (error) throw error;
 }
 
+export async function discardSitterFeedbackDraft(feedbackId: string) {
+  const { error } = await requireSupabase().rpc("delete_sitter_feedback_draft", {
+    p_feedback_id: feedbackId,
+  });
+  if (error) throw error;
+}
+
 export async function approveSitterFeedback(input: SitterFeedbackApprovalInput) {
   const { error } = await requireSupabase().rpc("approve_sitter_feedback", {
     p_feedback_id: input.feedbackId,
