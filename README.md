@@ -81,7 +81,7 @@ This project emphasizes correctness and access control at the data layer rather 
 - **Exclusion constraints using `btree_gist`** reject overlapping time ranges at the database level, avoiding race-condition double bookings.
 - **Router metadata and guards** provide role-aware navigation and a clear access-denied experience.
 - **Supabase Storage policies** restrict uploads and downloads for Raiser photos, public media, and private sitter sheets.
-- **Composed migrations** document the schema's evolution across 34 versioned SQL migrations.
+- **Composed migrations** document the schema's evolution across 35 versioned SQL migrations.
 - **Typed service boundaries** keep Supabase access outside most presentation code.
 - **Centralized time helpers** handle the application's Central Time conventions and DST-aware conversion.
 - **Compensating cleanup** handles failed uploads and photo replacement without silently leaving inconsistent application state.
@@ -106,6 +106,8 @@ flowchart LR
 ```
 
 The browser receives only Supabase project identifiers and the publishable/anonymous key. Authorization is enforced again in PostgreSQL, so changing client code or bypassing route guards does not grant additional access. No service-role key belongs in this repository or any `VITE_` variable.
+
+Private operational resources are intentionally absent from migrations and application defaults. Officers add organization-specific invitation and document links through the role-restricted portal CMS in the deployed database.
 
 ## Tech Stack
 

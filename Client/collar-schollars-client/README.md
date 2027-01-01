@@ -113,6 +113,8 @@ Migration [`supabase/migrations/20261218020000_feedback_cleanup_controls.sql`](.
 
 Migration [`supabase/migrations/20270101123000_validate_raiser_card_urls.sql`](./supabase/migrations/20270101123000_validate_raiser_card_urls.sql) removes legacy Raiser-card links that are empty or use an unsafe URL format, then enforces HTTP/HTTPS-only Instagram and Facebook URLs in the database. Apply it before deploying the URL-validation client update.
 
+Migration [`supabase/migrations/20270101130000_remove_private_seed_links.sql`](./supabase/migrations/20270101130000_remove_private_seed_links.sql) removes access-bearing GroupMe, Google Drive, Google form, spreadsheet, and document-edit links from existing portal data. Organization-specific links should be configured through **Member Portal → Manage Portal Content** rather than committed to source control.
+
 The portal is available at `/portal` to all signed-in roles. Sitter/raiser resources are limited to Masters, Raisers, and Sitters; raiser operations resources are limited to Masters and Raisers. Masters can manage portal text, links, visibility, and ordering from **Member Portal → Manage Portal Content**, and public page content from **Member Portal → Manage Public Pages**. Public-page fields include section text, buttons and links, the Google Calendar embed URL, Support-page flyer uploads, and the landing page’s hero and About Us content.
 
 After the fourth migration, use **Member Portal → Manage dogs & Raisers** as a Master to create each dog and assign one or more accounts with the Raiser role. Existing dogs are seeded from current raiser cards and availability; review their assignments, since the migration can only infer assignments from linked Raiser accounts and availability creators.
