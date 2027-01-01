@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { safeHttpUrl } from "@/lib/safeUrls";
 import { useRoute } from "vue-router";
 import { listPortalLinks, listPortalSections } from "@/services/portalResources";
 import type { PortalLink, PortalSection } from "@/types/app";
@@ -10,6 +11,12 @@ const links = ref<PortalLink[]>([]);
 const loading = ref(true);
 const errorMessage = ref("");
 const slug = computed(() => (typeof route.params.slug === "string" ? route.params.slug : ""));
+const safeLinks = computed(() =>
+  links.value.flatMap((link) => {
+    const url = safeHttpUrl(link.url);
+    return url ? [{ ...link, url }] : [];
+  }),
+);
 
 async function loadResource() {
   loading.value = true;
@@ -59,13 +66,13 @@ watch(slug, () => void loadResource(), { immediate: true });
         <p v-if="section.body" class="section-body">{{ section.body }}</p>
 
         <section
-          v-if="links.length"
+          v-if="safeLinks.length"
           class="resource-links"
           aria-labelledby="resource-links-heading"
         >
           <h2 id="resource-links-heading">Helpful links</h2>
           <a
-            v-for="link in links"
+            v-for="link in safeLinks"
             :key="link.id"
             :href="link.url"
             target="_blank"

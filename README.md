@@ -7,7 +7,7 @@ Collar Scholars at the University of Arkansas supports Canine Companions puppy r
 Built with **Vue 3, TypeScript, Vuetify, Supabase, and PostgreSQL**, the platform combines a public marketing site with a role-based member portal, scheduling engine, approval workflow, content management system, and secure file storage.
 
 <p align="center">
-  <img src="./Client/collar-schollars-client/src/assets/images/mainPageImage.jpg" alt="Collar Scholars members with a service dog in training" width="900">
+  <img src="./Client/collar-schollars-client/src/assets/images/donateImageStash.png" alt="Collar Scholars service-dog fundraiser artwork featuring Stash" width="900">
 </p>
 
 ## Why I Built It
@@ -81,7 +81,7 @@ This project emphasizes correctness and access control at the data layer rather 
 - **Exclusion constraints using `btree_gist`** reject overlapping time ranges at the database level, avoiding race-condition double bookings.
 - **Router metadata and guards** provide role-aware navigation and a clear access-denied experience.
 - **Supabase Storage policies** restrict uploads and downloads for Raiser photos, public media, and private sitter sheets.
-- **Composed migrations** document the schema's evolution across 30 versioned SQL migrations.
+- **Composed migrations** document the schema's evolution across 34 versioned SQL migrations.
 - **Typed service boundaries** keep Supabase access outside most presentation code.
 - **Centralized time helpers** handle the application's Central Time conventions and DST-aware conversion.
 - **Compensating cleanup** handles failed uploads and photo replacement without silently leaving inconsistent application state.
@@ -246,6 +246,10 @@ The frontend is configured for deployment on Vercel:
 ## Additional Documentation
 
 See the [application README](./Client/collar-schollars-client/README.md) for the full local-development, database, authentication, migration, access-control, and deployment runbook.
+
+## License
+
+The source code is available under the [MIT License](./LICENSE). Photographs, graphics, logos, organization names, and other branding/media assets are excluded from that license and remain subject to their respective owners' rights.
 
 ---
 

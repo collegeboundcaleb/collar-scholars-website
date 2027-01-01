@@ -194,11 +194,9 @@ from (
     ('member-essentials', 'Canine Companions', 'https://canine.org/', 'The national service-dog organization we partner with.', 20),
     ('member-essentials', 'Collar Scholars Instagram', 'https://www.instagram.com/collarscholars_uark/', 'Club news and photos.', 30),
     ('member-essentials', 'Collar Scholars Facebook', 'https://www.facebook.com/collar.scholars.uark', 'Club updates and community posts.', 40),
-    ('member-essentials', 'Collar Scholars Google Drive', 'https://example.invalid/private-resource', 'Shared club documents.', 50),
 
     ('official-volunteer', 'Canine Companions Volunteer Application', 'https://canine.tfaforms.net/f/BVII', 'Complete the official volunteer application.', 10),
     ('official-volunteer', 'Volunteer Orientation Video', 'https://vimeo.com/1002145365/90ee5095f4?share=copy', 'Watch the video and reply to the orientation email with its secret code.', 20),
-    ('official-volunteer', 'Volunteer Handbook', 'https://example.invalid/private-resource', 'Optional reference handbook for volunteers.', 30),
 
     ('service-dog-basics', 'ADA: Service Animals', 'https://www.ada.gov/topics/service-animals/', 'Official overview of ADA service-animal guidance.', 10),
     ('service-dog-basics', 'ADA: Service Animal FAQs', 'https://www.ada.gov/resources/service-animals-faqs/', 'Answers to common service-animal questions.', 20),
@@ -214,27 +212,9 @@ from (
 
     ('puppy-sitter-guide', 'HogSync Sitter Interest Form', 'https://cglink.me/2uB/s296', 'Tell the club you are interested in puppy sitting.', 10),
     ('puppy-sitter-resources', 'Sitter Feedback Form', 'https://cglink.me/2uB/s1508', 'Complete after each sitting shift.', 10),
-    ('puppy-sitter-resources', 'Puppy Sitter Backpack Guide', 'https://example.invalid/private-resource', 'Reference for what to bring on a shift.', 20),
     ('puppy-sitter-resources', 'Collar Scholars GivePulse', 'https://www.givepulse.com/group/1215662-canine-companions-collar-scholars', 'Submit impacts for service hours, then ask an officer to approve them.', 30),
-    ('puppy-sitter-resources', 'Arkansas Diamond Chapter GroupMe', 'https://example.invalid/private-resource', 'Arkansas volunteer group; follow officer guidance before joining.', 40),
-    ('puppy-sitter-resources', 'UARK Raisers and Sitters GroupMe', 'https://example.invalid/private-resource', 'UARK raiser and sitter communication group.', 50),
-    ('puppy-sitter-resources', 'College Puppy Sitter Manual', 'https://example.invalid/private-resource', 'Official college puppy sitter reference.', 60),
-    ('puppy-sitter-resources', 'UARK Sitter Manual', 'https://example.invalid/private-resource', 'Local sitter reference and expectations.', 70),
-    ('puppy-sitter-resources', 'Collar Scholars Shared Drive', 'https://example.invalid/private-resource', 'Additional club documents and forms.', 80),
 
     ('puppy-raiser-pathway', 'Raiser Interest Form', 'https://cglink.me/2uB/s1625', 'Share your interest so officers can guide you through next steps.', 10),
-    ('raiser-resources', 'Puppy Raiser Main Folder', 'https://example.invalid/private-resource', 'Main folder for manuals, forms, and training resources.', 10),
-    ('raiser-resources', 'SCR College Puppy Raisers GroupMe', 'https://example.invalid/private-resource', 'Regional college raiser community; ask an officer before joining.', 20),
-    ('raiser-resources', 'Arkansas Diamond Chapter GroupMe', 'https://example.invalid/private-resource', 'Arkansas volunteer community.', 30),
-    ('raiser-resources', 'College Puppy Raisers GroupMe', 'https://example.invalid/private-resource', 'National college raiser community; ask an officer before joining.', 40),
-    ('raiser-resources', 'Puppy Manual', 'https://example.invalid/private-resource', 'Puppy care and training reference.', 50),
-    ('raiser-resources', 'Club Information Folder', 'https://example.invalid/private-resource', 'Club information, sitter information, and related documents.', 55),
-    ('raiser-resources', 'Raiser Manuals Folder', 'https://example.invalid/private-resource', 'College raiser handbook, puppy manuals, timelines, and related references.', 56),
-    ('raiser-resources', 'Raiser Forms Folder', 'https://example.invalid/private-resource', 'Raiser forms and email templates. Some forms require officer guidance.', 57),
-    ('raiser-resources', 'Training Guides Folder', 'https://example.invalid/private-resource', 'Canine Companions training guides and reference PDFs.', 58),
-    ('raiser-resources', 'Puppy Pantry Sign-out Sheet', 'https://example.invalid/private-resource', 'Browse pantry inventory.', 60),
-    ('raiser-resources', 'Pantry Check-out and Request Form', 'https://example.invalid/private-resource', 'Request items or submit a pantry checkout.', 70),
-    ('raiser-resources', 'Pantry Agreement', 'https://example.invalid/private-resource', 'Sign and email to collars@uark.edu to request pantry access.', 80),
     ('raiser-resources', 'Grooming Training Video', 'https://vimeo.com/951281876?share=copy', 'Canine Companions grooming video.', 90),
     ('raiser-resources', 'What is LIMA?', 'https://jimandhisdog.com/2025/11/08/what-is-lima-and-why-is-it-used-in-service-dog-training/', 'Introduction to least-intrusive, minimally aversive training.', 100)
 ) as l(section_slug, title, url, description, sort_order)

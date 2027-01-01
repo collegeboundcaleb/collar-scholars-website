@@ -1,4 +1,5 @@
 import { legacyRaiserImages, defaultRaiserImage } from '@/assets/data/legacyRaiserImages'
+import { requireSafeHttpUrl } from '@/lib/safeUrls'
 import type { RaiserCard, RaiserCardRecord } from '@/types/app'
 import { requireSupabase } from '@/lib/supabase'
 
@@ -82,9 +83,14 @@ export type RaiserCardInput = Omit<
 
 export async function saveRaiserCard(input: RaiserCardInput, id?: string) {
   const client = requireSupabase()
+  const safeInput = {
+    ...input,
+    instagram_url: requireSafeHttpUrl(input.instagram_url, 'Instagram link'),
+    facebook_url: requireSafeHttpUrl(input.facebook_url, 'Facebook link'),
+  }
   const query = id
-    ? client.from('raiser_cards').update(input).eq('id', id)
-    : client.from('raiser_cards').insert(input)
+    ? client.from('raiser_cards').update(safeInput).eq('id', id)
+    : client.from('raiser_cards').insert(safeInput)
   const { data, error } = await query.select(cardColumns).single()
 
   if (error) throw error

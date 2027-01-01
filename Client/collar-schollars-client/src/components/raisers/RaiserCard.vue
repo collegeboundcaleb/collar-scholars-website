@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { safeHttpUrl } from '@/lib/safeUrls'
 import type { RaiserCard } from '@/types/app'
 import ccLogo from '@/assets/images/caninecompanionslogo.png'
 import instaIcon from '@/assets/images/instagram.webp'
 import fbIcon from '@/assets/images/facebook.webp'
 
-defineProps<{ raiser: RaiserCard }>()
+const props = defineProps<{ raiser: RaiserCard }>()
 
 const imageLoaded = ref(false)
 const flipped = ref(false)
+const instagramUrl = computed(() => safeHttpUrl(props.raiser.instagram_url))
+const facebookUrl = computed(() => safeHttpUrl(props.raiser.facebook_url))
 </script>
 
 <template>
@@ -78,8 +81,8 @@ const flipped = ref(false)
         <div class="back-footer">
           <div class="social-links">
             <a
-              v-if="raiser.instagram_url"
-              :href="raiser.instagram_url"
+              v-if="instagramUrl"
+              :href="instagramUrl"
               target="_blank"
               rel="noopener noreferrer"
               class="social-icon"
@@ -88,8 +91,8 @@ const flipped = ref(false)
               <v-img :src="instaIcon" alt="" class="social-icon-img" />
             </a>
             <a
-              v-if="raiser.facebook_url"
-              :href="raiser.facebook_url"
+              v-if="facebookUrl"
+              :href="facebookUrl"
               target="_blank"
               rel="noopener noreferrer"
               class="social-icon"
